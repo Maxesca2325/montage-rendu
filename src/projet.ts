@@ -53,6 +53,12 @@ const contenuVideo = z.object({
   noirEtBlanc: z.boolean().default(false),
   // Zoom lent vers l'avant pendant le plan.
   zoom: z.boolean().default(false),
+  // Banque de médias libres (src/banqueMedias.ts) : d'où vient le média,
+  // gardé avec le projet pour revérifier la licence. Absents si importé.
+  nom: z.string().max(200).optional(),
+  auteur: z.string().max(200).optional(),
+  licence: z.string().max(60).optional(),
+  pageSource: lien.optional(),
 });
 
 const contenuImage = z.object({
@@ -60,6 +66,12 @@ const contenuImage = z.object({
   src: lien,
   noirEtBlanc: z.boolean().default(false),
   zoom: z.boolean().default(true),
+  // Banque de médias libres (src/banqueMedias.ts) : d'où vient le média,
+  // gardé avec le projet pour revérifier la licence. Absents si importé.
+  nom: z.string().max(200).optional(),
+  auteur: z.string().max(200).optional(),
+  licence: z.string().max(60).optional(),
+  pageSource: lien.optional(),
 });
 
 // Étape 13 : plan 3D. Une forme (ou un modèle GLB ou GLTF donné par son lien)

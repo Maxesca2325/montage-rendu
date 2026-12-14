@@ -31,6 +31,8 @@ import { CoupesAuto } from "./CoupesAuto";
 import { ChangementFormat, Clips } from "./Clips";
 import { ExportDirect } from "./ExportDirect";
 import { BanqueSons } from "./BanqueSons";
+import { BanqueMedias } from "./BanqueMedias";
+import type { MediaBanque } from "../../src/banqueMedias";
 import { VoixOff, type VoixOffGeneree } from "./VoixOff";
 import type { SonBanque } from "../../src/banqueSons";
 import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
@@ -425,6 +427,35 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
     dire(`Voix off ajoutée à ${horloge(calque.debut)}`);
   };
 
+
+  /** Ajoute une image ou vidéo de la banque libre comme plan, avec sa licence. */
+  const ajouterMediaBanque = (media: MediaBanque, dureePlan: number) => {
+    const source = {
+      nom: media.titre.slice(0, 200),
+      auteur: media.auteur.slice(0, 200) || undefined,
+      licence: media.licence,
+      pageSource: media.page || undefined,
+    };
+    ajouterPlan({
+      id: id(),
+      duree: Math.max(0.5, dureePlan),
+      contenu:
+        media.type === "image"
+          ? { type: "image", src: media.url, noirEtBlanc: false, zoom: true, ...source }
+          : {
+              type: "video",
+              src: media.url,
+              vitesse: 1,
+              debutSource: 0,
+              volume: 0,
+              noirEtBlanc: false,
+              zoom: false,
+              ...source,
+            },
+    });
+    dire(`Plan ajouté : ${media.titre}`);
+  };
+
   const couper = () => {
     if (planChoisi) {
       const debuts = debutsPlans(projet.plans);
@@ -718,7 +749,11 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
             </>
           ) : null}
           {feuille === "media" ? (
-            <AjoutLien
+            <>
+              <label>Banque d'images et vidéos libres</label>
+              <BanqueMedias ajouter={ajouterMediaBanque} />
+              <label>Ton propre fichier</label>
+              <AjoutLien
               explication="Ou colle le lien https d'une photo ou d'une vidéo MP4."
               choixType
               accepter="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp"
@@ -742,7 +777,8 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
                       : { type: "video", src, vitesse: 1, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
                 })
               }
-            />
+              />
+            </>
           ) : null}
           {feuille === "son" ? (
             <>

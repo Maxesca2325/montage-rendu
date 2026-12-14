@@ -22,6 +22,7 @@ import { alignerCoupes } from "../src/analyseSon";
 import { changerFormatProjet, planVideoChoisi, projetClip } from "../src/clips";
 import { NICHES, controlerStyle, trouverStyle } from "../src/styles";
 import { CATEGORIES_SONS, chercherSons } from "../src/banqueSons";
+import { chercherMedias } from "../src/banqueMedias";
 import { FOURNISSEURS_VOIX, coutEstimeCredits, type FournisseurVoix } from "../src/voixOff";
 import {
   ErreurVoixOff,
@@ -956,6 +957,107 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
           volume: calque.volume,
           titre: titre ?? null,
           licence: licence ?? null,
+          dureeTotale: dureeTotale(apres.projet),
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "search_media",
+    {
+      title: "Chercher des images et vidéos libres (banque médias)",
+      description:
+        "Banque d'images et de vidéos libres, sans compte ni clé : images Openverse et archives Wikimedia Commons, vidéos d'archive Internet Archive et Commons. Seules les licences CC0 et domaine public sont gardées : usage libre dans une vidéo, même commerciale, sans crédit obligatoire. requete : mots cherchés, en anglais ou en français selon le sujet, par exemple trenches 1916, Bataille de Verdun, ocean waves, city aerial. type : image ou video. Chaque résultat donne titre, auteur, licence, source, lien direct du fichier, aperçu, page d'origine, taille et durée pour une vidéo. Choisis un média, puis pose-le comme plan avec add_media. Pour un documentaire : écris le script, génère la voix avec add_voiceover, cherche un média par passage, pose chaque plan avec add_media dans l'ordre du récit, ajoute les sons avec add_sound, contrôle avec check_video, exporte avec export_video. Les mêmes médias existent dans l'éditeur, bouton Média.",
+      inputSchema: {
+        requete: z.string().min(1).max(120).describe("Mots cherchés, par exemple trenches 1916 ou ocean waves."),
+        type: z.enum(["image", "video"]).describe("image ou video."),
+        nombre: z.number().int().min(1).max(20).optional().describe("Nombre de résultats, 12 par défaut, 20 au plus."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ requete, type, nombre }) =>
+      guard(async () => {
+        const medias = await chercherMedias(requete, type, nombre ?? 12);
+        return json({
+          ok: true,
+          requete,
+          type,
+          source:
+            type === "image"
+              ? "Openverse et Wikimedia Commons, licences CC0 et domaine public seulement"
+              : "Internet Archive et Wikimedia Commons, licences CC0 et domaine public seulement",
+          medias,
+          suite:
+            medias.length > 0
+              ? "Pose le média choisi avec add_media : projetId, type, url, et titre, auteur, licence, page si tu les as. position : fin par défaut, ou un numéro de plan pour insérer dans le récit."
+              : "Aucun média libre trouvé pour ces mots. Essaie des mots plus simples, en anglais, ou l'autre type.",
+        });
+      }),
+  );
+
+  server.registerTool(
+    "add_media",
+    {
+      title: "Ajouter une image ou vidéo libre comme plan",
+      description:
+        "Pose une image ou une vidéo trouvée avec search_media comme plan dans le projet. type : image ou video. url : lien direct du fichier. duree : durée du plan en secondes, 4 par défaut pour une image, 6 par défaut pour une vidéo, à régler sur la longueur du passage de voix qu'il illustre. debutSource : pour une vidéo, moment de la vidéo source où le plan commence, 0 par défaut, utile pour sauter un début d'archive. volume : pour une vidéo, 0 par défaut sous une voix off, monte-le seulement si le son d'archive compte. position : fin par défaut, ou numéro de plan (1 = tout au début) pour insérer dans l'ordre du récit. titre, auteur, licence et page sont gardés dans le projet pour revérifier la licence. Le plan part dans l'export MP4. Lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans les réglages Vercel du serveur ; sans elle, cet outil échoue proprement.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        type: z.enum(["image", "video"]),
+        url: z.string().url().describe("Lien direct du fichier, donné par search_media."),
+        duree: z.number().positive().max(3600).optional(),
+        debutSource: z.number().min(0).optional(),
+        volume: z.number().min(0).max(2).optional(),
+        position: z.number().int().min(1).optional().describe("Numéro de plan où insérer, 1 = début. Absent : à la fin."),
+        titre: z.string().max(200).optional(),
+        auteur: z.string().max(200).optional(),
+        licence: z.string().max(60).optional(),
+        page: z.string().url().optional().describe("Page d'origine du média, donnée par search_media."),
+      },
+    },
+    async ({ projetId, type, url, duree, debutSource, volume, position, titre, auteur, licence, page }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const source = { nom: titre, auteur, licence, pageSource: page };
+        const plan: Plan = {
+          id: `plan-${randomUUID().slice(0, 6)}`,
+          duree: duree ?? (type === "image" ? 4 : 6),
+          contenu:
+            type === "image"
+              ? { type: "image", src: url, noirEtBlanc: false, zoom: true, ...source }
+              : {
+                  type: "video",
+                  src: url,
+                  vitesse: 1,
+                  debutSource: debutSource ?? 0,
+                  volume: volume ?? 0,
+                  noirEtBlanc: false,
+                  zoom: false,
+                  ...source,
+                },
+          imagesCles: [],
+          transition: { type: "coupe", duree: 0.4 },
+          flouMouvement: false,
+        };
+        const index =
+          position === undefined ? v.projet.plans.length : Math.min(position - 1, v.projet.plans.length);
+        v.projet.plans.splice(index, 0, plan);
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après ajout : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        return json({
+          ok: true,
+          planId: plan.id,
+          position: index + 1,
+          type,
+          duree: plan.duree,
+          titre: titre ?? null,
+          licence: licence ?? null,
+          plansCount: apres.projet.plans.length,
           dureeTotale: dureeTotale(apres.projet),
           editorUrl: lienEditeur(projetId),
         });
