@@ -126,6 +126,19 @@ const calqueSon = z.object({
 
 export const schemaCalque = z.discriminatedUnion("type", [calqueSousTitre, calqueSon]);
 
+export const schemaBrief = z.object({
+  typeVideo: z.string().min(1),
+  sujet: z.string().min(1),
+  dureeCible: z.string().min(1),
+  publicCible: z.string().min(1),
+  ton: z.string().min(1),
+  langue: z.enum(["fr", "ht", "fr+ht"]).default("fr"),
+  matiere: z.string().min(1),
+  son: z.string().min(1),
+  appelAction: z.string().min(1),
+});
+export type Brief = z.infer<typeof schemaBrief>;
+
 export const schemaProjet = z.object({
   version: z.literal(1),
   titre: z.string().min(1).max(120),
@@ -134,6 +147,8 @@ export const schemaProjet = z.object({
   // Niche et style choisis dans les fiches de styles (src/styles.ts). Facultatifs.
   niche: z.string().max(60).optional(),
   style: z.string().max(60).optional(),
+  // Brief rempli avant la création (étape 7, gardé avec le projet).
+  brief: schemaBrief.optional(),
   couleurs: z
     .object({
       accent: z.string().default("#1f3fe0"),

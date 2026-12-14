@@ -21,6 +21,8 @@ import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, 
 import { Effets } from "./Effets";
 import { Controle } from "./Controle";
 import { SousTitresAuto } from "./SousTitresAuto";
+import { ExportDirect } from "./ExportDirect";
+import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
 import "./effets.css";
 
 const LIEN_RENDU = "https://github.com/Maxesca2325/montage-rendu/actions/workflows/rendu-projet.yml";
@@ -67,6 +69,15 @@ export const App = () => {
       setOuvert(id && lireProjet(id) ? id : null);
     };
     window.addEventListener("hashchange", suivre);
+    const distant = new URLSearchParams(location.search).get("projet");
+    if (distant && !lireProjet(distant)) {
+      void chargerProjetDistant(distant).then((rec) => {
+        if (!rec) return;
+        enregistrerProjet(rec.id, rec.projet);
+        location.hash = `p=${rec.id}`;
+        setOuvert(rec.id);
+      });
+    }
     return () => window.removeEventListener("hashchange", suivre);
   }, []);
   if (!ouvert) return <Accueil ouvrir={(id) => (location.hash = `p=${id}`)} />;
@@ -131,6 +142,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
     if (verif.ok) {
       setValide(verif.projet);
       enregistrerProjet(projetId, projet);
+      if (new URLSearchParams(location.search).get("projet") === projetId) void sauverProjetDistant(projetId, projet);
     }
   }, [verif, projet]);
 
@@ -625,20 +637,24 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
             <div className="menu-projet">
               {verif.ok ? <Controle projet={verif.projet} /> : null}
               <SousTitresAuto projet={projet} changer={changer} />
-              <ol className="etapes-export">
-                <li>Touche « Copier le projet ».</li>
-                <li>
-                  Ouvre{" "}
-                  <a href={LIEN_RENDU} target="_blank" rel="noreferrer">
-                    Rendu d'un projet
-                  </a>{" "}
-                  sur GitHub, puis « Run workflow ».
-                </li>
-                <li>Colle le projet dans le champ « projet » et lance. Le MP4 arrive dans les releases.</li>
-              </ol>
-              <button className="principal large" onClick={copierProjet} disabled={!verif.ok}>
-                <Icone nom="dupliquer" taille={18} /> Copier le projet
-              </button>
+              {verif.ok ? <ExportDirect projet={verif.projet} verifOk={verif.ok} /> : null}
+              <details className="export-manuel">
+                <summary>Ou exporter à la main sur GitHub</summary>
+                <ol className="etapes-export">
+                  <li>Touche « Copier le projet ».</li>
+                  <li>
+                    Ouvre{" "}
+                    <a href={LIEN_RENDU} target="_blank" rel="noreferrer">
+                      Rendu d'un projet
+                    </a>{" "}
+                    sur GitHub, puis « Run workflow ».
+                  </li>
+                  <li>Colle le projet dans le champ « projet » et lance. Le MP4 arrive dans les releases.</li>
+                </ol>
+                <button className="large" onClick={copierProjet} disabled={!verif.ok}>
+                  <Icone nom="dupliquer" taille={18} /> Copier le projet
+                </button>
+              </details>
               <p className="discret">Ton projet est gardé sur ce téléphone et enregistré à chaque changement. La flèche en haut à gauche te ramène à tes projets.</p>
               <Appareil />
             </div>
