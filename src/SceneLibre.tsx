@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
 import { TEXTE } from "./animations";
-import { clipRevelation, courbureUnite, filtreLumiere, longueurTrace, masqueCssUrl, particulesA, progression, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
+import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCssUrl, particulesA, progression, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursEtalonnage, vignettageCss, type ElementAplati } from "./sceneLibreLogique";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
@@ -12,7 +12,24 @@ import { clipRevelation, courbureUnite, filtreLumiere, longueurTrace, masqueCssU
 // parentage et groupes déjà calculés par aplatirElements.
 // Étape 23 : la déformation entre dans le transform des éléments en boîte,
 // et le masque polygone découpe le dessin fini, dans ElementVue ci-dessous.
-const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) => {
+// Étape 24 : étalonnage et flou de mouvement sont des filtres SVG définis
+// une fois par scène, posés ici en CSS url, dans cet ordre : couleur,
+// puis flou directionnel, puis lueur et ombre portée de l'étape 22.
+// L'aperçu serveur pose les mêmes filtres SVG sur ses groupes.
+const idFiltre = (prefixe: string, plat: ElementAplati, genre: string) =>
+  `${prefixe}-${genre}-${plat.element.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+
+const filtreElement = (prefixe: string, plat: ElementAplati, k: number): string | undefined => {
+  const morceaux: string[] = [];
+  if (etalonnageCouleurActif(plat.etalonnage))
+    morceaux.push(`url(#${idFiltre(prefixe, plat, "etalonnage")})`);
+  if (plat.flou.longueur > 0) morceaux.push(`url(#${idFiltre(prefixe, plat, "flou")})`);
+  const lumiere = filtreLumiere(plat.element, k);
+  if (lumiere) morceaux.push(lumiere);
+  return morceaux.length ? morceaux.join(" ") : undefined;
+};
+
+const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string }> = ({ plat, t, prefixe }) => {
   const { element } = plat;
   const { width, height } = useVideoConfig();
   const k = width / 1080;
@@ -21,9 +38,8 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }
   const commun: React.CSSProperties = {
     position: "absolute",
     opacity: plat.opacite,
-    transform: `translate(-50%, -50%) scale(${plat.echelle}) rotate(${plat.rotation}deg)`,
-    // Étape 22 : lueur et ombre portée, mêmes réglages que l'aperçu serveur.
-    filter: filtreLumiere(element, k),
+    transform: transformElementCSS(plat, k),
+    filter: filtreElement(prefixe, plat, k),
   };
 
   if (element.type === "trace") {
@@ -33,7 +49,7 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }
     const p = progression(t, element.dessin);
     return (
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, opacity: plat.opacite, filter: filtreLumiere(element, k) }}>
+        style={{ position: "absolute", inset: 0, opacity: plat.opacite, filter: filtreElement(prefixe, plat, k) }}>
         <polyline points={pts.map((pt) => `${pt.x},${pt.y}`).join(" ")} fill="none"
           stroke={element.couleur} strokeWidth={element.epaisseur * k * plat.echelle}
           strokeLinecap="round" strokeLinejoin="round"
@@ -60,7 +76,7 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, opacity: plat.opacite, filter: filtreLumiere(element, k) }}
+        style={{ position: "absolute", inset: 0, opacity: plat.opacite, filter: filtreElement(prefixe, plat, k) }}
       >
         <line x1={ax} y1={ay} x2={bx} y2={by} stroke={element.couleur} strokeWidth={element.epaisseur * k * plat.echelle} strokeLinecap="round"
           strokeDasharray={longueur} strokeDashoffset={longueur * (1 - p)} />
@@ -83,7 +99,7 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, filter: filtreLumiere(element, k) }}
+        style={{ position: "absolute", inset: 0, filter: filtreElement(prefixe, plat, k) }}
       >
         {particules.map((pt, i) => {
           const px = (pt.x / 100) * width;
@@ -203,10 +219,10 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }
 // SVG posée en mask CSS sur tout le cadre, polygone final déjà calculé par
 // aplatirElements et la caméra. Plusieurs masques : couches emboîtées, la
 // partie visible passe tous les masques. Bord doux et inversion compris.
-const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) => {
+const ElementVue: React.FC<{ plat: ElementAplati; t: number; prefixe: string }> = ({ plat, t, prefixe }) => {
   const { width, height } = useVideoConfig();
   const k = width / 1080;
-  let dessin = <ElementDessin plat={plat} t={t} />;
+  let dessin = <ElementDessin plat={plat} t={t} prefixe={prefixe} />;
   for (const masque of plat.masques) {
     const url = masqueCssUrl(masque, width, height, k);
     dessin = (
@@ -236,11 +252,70 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
   const frame = useCurrentFrame();
   const t = frame / FPS;
   const { width, height } = useVideoConfig();
+  const k = width / 1080;
+  const prefixe = `scene-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const plats = sceneAplatie(contenu.elements, contenu.camera, t, width / height, {
+    flouMouvement: contenu.flouMouvement,
+  });
+  // Étape 24 : étalonnage de scène, fond compris, puis grain et
+  // vignettage par-dessus. Mêmes calculs que l'aperçu serveur.
+  const etalonnageScene = valeursEtalonnage(contenu.etalonnage, t);
+  const grain = grainA(etalonnageScene.graineGrain, t, etalonnageScene.grain);
+  const hauteur1080 = (1080 * height) / width;
+  const definitions = [
+    ...(etalonnageCouleurActif(etalonnageScene)
+      ? [filtreEtalonnageSvg(`${prefixe}-etalonnage-scene`, etalonnageScene)]
+      : []),
+    ...plats.flatMap((plat) => [
+      ...(etalonnageCouleurActif(plat.etalonnage)
+        ? [filtreEtalonnageSvg(idFiltre(prefixe, plat, "etalonnage"), plat.etalonnage)]
+        : []),
+      ...(plat.flou.longueur > 0
+        ? [filtreFlouSvg(idFiltre(prefixe, plat, "flou"), plat.flou, k)]
+        : []),
+    ]),
+  ];
   return (
-    <AbsoluteFill style={{ backgroundColor: couleurs[contenu.fond], overflow: "hidden" }}>
-      {sceneAplatie(contenu.elements, contenu.camera, t, width / height).map((plat) => (
-        <ElementVue key={plat.element.id} plat={plat} t={t} />
-      ))}
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      {definitions.length ? (
+        <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden
+          dangerouslySetInnerHTML={{ __html: `<defs>${definitions.join("")}</defs>` }} />
+      ) : null}
+      <AbsoluteFill
+        style={{
+          backgroundColor: couleurs[contenu.fond],
+          filter: etalonnageCouleurActif(etalonnageScene)
+            ? `url(#${prefixe}-etalonnage-scene)`
+            : undefined,
+        }}
+      >
+        {plats.map((plat) => (
+          <ElementVue key={plat.element.id} plat={plat} t={t} prefixe={prefixe} />
+        ))}
+      </AbsoluteFill>
+      {etalonnageScene.vignettage > 0 ? (
+        <AbsoluteFill style={{ background: vignettageCss(etalonnageScene.vignettage), pointerEvents: "none" }} />
+      ) : null}
+      {grain.length ? (
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 1080 ${hauteur1080}`}
+          preserveAspectRatio="none"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {grain.map((point, i) => (
+            <circle
+              key={i}
+              cx={(point.x / 100) * 1080}
+              cy={(point.y / 100) * hauteur1080}
+              r={point.rayon}
+              fill={point.clair ? "#ffffff" : "#000000"}
+              opacity={point.opacite}
+            />
+          ))}
+        </svg>
+      ) : null}
     </AbsoluteFill>
   );
 };

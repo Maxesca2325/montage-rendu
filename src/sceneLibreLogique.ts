@@ -2,7 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
-import type { CameraScene, Deformation, EffetParticules, ElementLibre, ImageCle, ImageCleCamera, MasqueLibre, PointMasque } from "./projet";
+import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PointMasque } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -191,6 +191,18 @@ export type ElementAplati = {
   masques: MasqueCadre[];
   // Étape 23 : déformation à l'instant t, neutre si l'élément n'en a pas.
   deformation: ValeursDeformation;
+  // Étape 24 : étalonnage résolu à l'instant t, celui de l'élément, sinon
+  // celui de son groupe, sinon neutre. Grain et vignettage y valent 0 :
+  // ce sont des effets de cadre, au niveau scène seulement.
+  etalonnage: ValeursEtalonnage;
+  // Étape 24 : réglage de flou de mouvement résolu, celui de l'élément,
+  // sinon celui de son groupe, sinon celui de la scène. Absent : pas de flou.
+  flouConfig?: ValeursFlouMouvement;
+  // Étape 24 : vitesse finale à l'écran, en % du cadre par seconde,
+  // parent, groupe et caméra compris. 0 sans flou de mouvement.
+  vitesse: { x: number; y: number };
+  // Étape 24 : flou directionnel calculé depuis la vitesse, en px sur 1080.
+  flou: FlouCalcule;
 };
 
 type Transforme = {
@@ -198,6 +210,10 @@ type Transforme = {
   // Masques hérités des groupes qui contiennent l'élément. Le masque d'un
   // parent ne se transmet pas, seul celui d'un groupe découpe ses enfants.
   masques: MasqueCadre[];
+  // Étape 24 : étalonnage et flou transmis par le groupe contenant.
+  // Comme le masque, un parent suivi ne transmet rien.
+  etalonnageHerite?: Etalonnage;
+  flouHerite?: FlouMouvement;
 };
 
 // Tourne et met à l'échelle un décalage en %, puis le pose sur un centre.
@@ -468,6 +484,304 @@ export const masqueCssUrl = (
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 };
 
+
+// Étape 24 : flou de mouvement et étalonnage, fonctions pures partagées
+// par le rendu Remotion et l'aperçu serveur, donc même image dans
+// l'aperçu du téléphone, dans render_frame et dans l'export.
+//
+// Étalonnage : la couleur passe par un filtre SVG identique des deux
+// côtés, feColorMatrix pour saturation, teinte et température, puis
+// feComponentTransfer pour contraste et niveaux noir et blanc. Le rendu
+// pose ce filtre en CSS url() sur l'élément ou sur toute la scène,
+// l'aperçu pose le même filtre SVG sur le groupe dessiné. Grain et
+// vignettage sont des voiles de cadre dessinés par-dessus, aux mêmes
+// positions déterministes des deux côtés.
+//
+// Flou de mouvement : la vitesse de chaque élément est mesurée à
+// l'écran entre t moins 1/60 et t plus 1/60 seconde, parent, groupe et
+// caméra compris, puis convertie en flou gaussien directionnel
+// feGaussianBlur, étalé dans le sens du mouvement. Même filtre SVG des
+// deux côtés. Limite honnête : le flou est une ellipse gaussienne
+// alignée sur les axes de l'écran, étirée selon les composantes de la
+// vitesse, pas une vraie traînée échantillonnée image par image comme
+// le flou de mouvement du plan entier. En diagonale il reste lisible et
+// borné, et il coûte un seul filtre par élément flou.
+
+export type ValeursEtalonnage = {
+  contraste: number;
+  saturation: number;
+  temperature: number;
+  teinte: number;
+  niveauNoir: number;
+  niveauBlanc: number;
+  grain: number;
+  vignettage: number;
+  graineGrain: number;
+};
+
+export const ETALONNAGE_NEUTRE: ValeursEtalonnage = {
+  contraste: 1, saturation: 1, temperature: 0, teinte: 0,
+  niveauNoir: 0, niveauBlanc: 1, grain: 0, vignettage: 0, graineGrain: 1,
+};
+
+const PROPRIETES_ETALONNAGE = [
+  "contraste", "saturation", "temperature", "teinte",
+  "niveauNoir", "niveauBlanc", "grain", "vignettage",
+] as const;
+
+/**
+ * Étalonnage à l'instant t. Sans étalonnage : neutre. Sans image clé :
+ * les valeurs de base. Avec images clés : interpolation valeur par
+ * valeur, courbe de l'image d'arrivée, comme les autres images clés.
+ */
+export const valeursEtalonnage = (
+  etalonnage: Etalonnage | undefined,
+  t: number,
+): ValeursEtalonnage => {
+  if (!etalonnage) return { ...ETALONNAGE_NEUTRE };
+  const base: ValeursEtalonnage = {
+    contraste: etalonnage.contraste,
+    saturation: etalonnage.saturation,
+    temperature: etalonnage.temperature,
+    teinte: etalonnage.teinte,
+    niveauNoir: etalonnage.niveauNoir,
+    niveauBlanc: etalonnage.niveauBlanc,
+    grain: etalonnage.grain,
+    vignettage: etalonnage.vignettage,
+    graineGrain: etalonnage.graineGrain,
+  };
+  const cles = [...(etalonnage.imagesCles ?? [])].sort((a, b) => a.t - b.t);
+  if (!cles.length) return base;
+  const pick = (cle: (typeof cles)[number]): ValeursEtalonnage => ({
+    contraste: cle.contraste,
+    saturation: cle.saturation,
+    temperature: cle.temperature,
+    teinte: cle.teinte,
+    niveauNoir: cle.niveauNoir,
+    niveauBlanc: cle.niveauBlanc,
+    grain: cle.grain,
+    vignettage: cle.vignettage,
+    graineGrain: etalonnage.graineGrain,
+  });
+  if (t <= cles[0].t) return pick(cles[0]);
+  const derniere = cles[cles.length - 1];
+  if (t >= derniere.t) return pick(derniere);
+  const i = cles.findIndex((cle) => cle.t > t);
+  const a = cles[i - 1];
+  const b = cles[i];
+  const p = COURBES_LIBRES[b.courbe]((t - a.t) / Math.max(1e-6, b.t - a.t));
+  const r = pick(a);
+  for (const propriete of PROPRIETES_ETALONNAGE)
+    r[propriete] = a[propriete] + (b[propriete] - a[propriete]) * p;
+  return r;
+};
+
+/** Vrai si la partie couleur de l'étalonnage change quelque chose. */
+export const etalonnageCouleurActif = (v: ValeursEtalonnage): boolean =>
+  v.contraste !== 1 || v.saturation !== 1 || v.temperature !== 0 ||
+  v.teinte !== 0 || v.niveauNoir !== 0 || v.niveauBlanc !== 1;
+
+/**
+ * Matrice couleur 4 par 5 de l'étalonnage, au format feColorMatrix.
+ * Saturation, teinte et température composées dans cet ordre. La
+ * température chauffe le rouge et refroidit le bleu, ou l'inverse.
+ * Au neutre, c'est l'identité.
+ */
+export const matriceEtalonnage = (v: ValeursEtalonnage): number[] => {
+  const multiplier = (m: number[], n: number[]): number[] => {
+    const sortie = new Array(20).fill(0);
+    for (let ligne = 0; ligne < 4; ligne++)
+      for (let colonne = 0; colonne < 5; colonne++) {
+        let somme = colonne === 4 ? m[ligne * 5 + 4] : 0;
+        for (let k = 0; k < 4; k++) somme += m[ligne * 5 + k] * n[k * 5 + colonne];
+        sortie[ligne * 5 + colonne] = somme;
+      }
+    return sortie;
+  };
+  const s = v.saturation;
+  const saturation = [
+    0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s, 0, 0,
+    0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s, 0, 0,
+    0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+  const rad = (v.teinte * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const teinte = [
+    0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928, 0, 0,
+    0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.14, 0.072 - cos * 0.072 - sin * 0.283, 0, 0,
+    0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+  const temperature = [
+    1 + 0.25 * v.temperature, 0, 0, 0, 0,
+    0, 1 + 0.05 * v.temperature, 0, 0, 0,
+    0, 0, 1 - 0.25 * v.temperature, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+  return multiplier(temperature, multiplier(teinte, saturation));
+};
+
+/**
+ * Pente et décalage du contraste et des niveaux, par canal, au format
+ * feComponentTransfer linéaire. Les niveaux étirent entre niveauNoir et
+ * niveauBlanc, le contraste pivote autour du gris moyen. Au neutre,
+ * pente 1 et décalage 0.
+ */
+export const penteEtalonnage = (v: ValeursEtalonnage): { pente: number; decalage: number } => {
+  const etendue = Math.max(0.05, v.niveauBlanc - v.niveauNoir);
+  const pente = v.contraste / etendue;
+  return { pente, decalage: 0.5 - 0.5 * v.contraste - pente * v.niveauNoir };
+};
+
+/**
+ * Filtre SVG d'étalonnage complet, même texte dans le rendu Remotion
+ * (posé en CSS url) et dans l'aperçu serveur (posé sur le groupe).
+ * La région du filtre est large pour ne pas couper lueur et ombre.
+ */
+export const filtreEtalonnageSvg = (id: string, v: ValeursEtalonnage): string => {
+  const matrice = matriceEtalonnage(v).map((n) => n.toFixed(4)).join(" ");
+  const { pente, decalage } = penteEtalonnage(v);
+  const canal = `<feFuncR type="linear" slope="${pente.toFixed(4)}" intercept="${decalage.toFixed(4)}"/><feFuncG type="linear" slope="${pente.toFixed(4)}" intercept="${decalage.toFixed(4)}"/><feFuncB type="linear" slope="${pente.toFixed(4)}" intercept="${decalage.toFixed(4)}"/>`;
+  return `<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrice}"/><feComponentTransfer>${canal}</feComponentTransfer></filter>`;
+};
+
+// Grain de cadre déterministe. Le tirage vient d'un hachage entier de la
+// graine, du numéro d'image (30 par seconde) et du numéro du point :
+// même graine et même instant, mêmes points partout, et le grain bouge
+// d'une image à l'autre comme un vrai grain de film. Plafond technique :
+// 900 points au plus, cercles SVG sans image.
+export type PointGrain = {
+  // Position dans le cadre, en %.
+  x: number;
+  y: number;
+  // Rayon en px sur un cadre de 1080 de large.
+  rayon: number;
+  opacite: number;
+  // Point clair ou sombre.
+  clair: boolean;
+};
+
+const hachageGrain = (graine: number, image: number, numero: number, sel: number): number => {
+  let h = (graine | 0) ^ Math.imul(image + 1, 0x9e3779b1) ^ Math.imul(numero + 1, 0x85ebca6b) ^ Math.imul(sel + 1, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+};
+
+/** Points du grain de cadre à l'instant t, intensité de 0 à 1. */
+export const grainA = (graine: number, t: number, intensite: number): PointGrain[] => {
+  const force = Math.min(1, Math.max(0, intensite));
+  if (force <= 0) return [];
+  const nombre = Math.round(900 * force);
+  const image = Math.max(0, Math.floor(t * 30));
+  const sortie: PointGrain[] = [];
+  for (let i = 0; i < nombre; i++) {
+    sortie.push({
+      x: hachageGrain(graine, image, i, 1) * 100,
+      y: hachageGrain(graine, image, i, 2) * 100,
+      rayon: 0.8 + hachageGrain(graine, image, i, 3) * 1.1,
+      opacite: (0.12 + hachageGrain(graine, image, i, 4) * 0.3) * force,
+      clair: hachageGrain(graine, image, i, 5) < 0.5,
+    });
+  }
+  return sortie;
+};
+
+/** Opacité du noir dans les coins, pour un vignettage de 0 à 1. */
+export const opaciteVignettage = (vignettage: number): number =>
+  0.85 * Math.min(1, Math.max(0, vignettage));
+
+/** Voile de vignettage CSS, mêmes arrêts que le dégradé SVG de l'aperçu. */
+export const vignettageCss = (vignettage: number): string =>
+  `radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,${opaciteVignettage(vignettage).toFixed(3)}) 100%)`;
+
+export type ValeursFlouMouvement = { intensite: number; seuil: number; maxFlou: number };
+
+/**
+ * Réglage de flou à l'instant t, ou undefined sans réglage. Les images
+ * clés animent intensite et maxFlou, le seuil reste celui de base.
+ */
+export const valeursFlouMouvement = (
+  flou: FlouMouvement | undefined,
+  t: number,
+): ValeursFlouMouvement | undefined => {
+  if (!flou) return undefined;
+  const cles = [...(flou.imagesCles ?? [])].sort((a, b) => a.t - b.t);
+  if (!cles.length)
+    return { intensite: flou.intensite, seuil: flou.seuil, maxFlou: flou.maxFlou };
+  const pick = (cle: (typeof cles)[number]): ValeursFlouMouvement => ({
+    intensite: cle.intensite, seuil: flou.seuil, maxFlou: cle.maxFlou,
+  });
+  if (t <= cles[0].t) return pick(cles[0]);
+  const derniere = cles[cles.length - 1];
+  if (t >= derniere.t) return pick(derniere);
+  const i = cles.findIndex((cle) => cle.t > t);
+  const a = cles[i - 1];
+  const b = cles[i];
+  const p = COURBES_LIBRES[b.courbe]((t - a.t) / Math.max(1e-6, b.t - a.t));
+  return {
+    intensite: a.intensite + (b.intensite - a.intensite) * p,
+    seuil: flou.seuil,
+    maxFlou: a.maxFlou + (b.maxFlou - a.maxFlou) * p,
+  };
+};
+
+export type FlouCalcule = {
+  // Écarts types du flou gaussien, en px sur 1080 de large.
+  sigmaX: number;
+  sigmaY: number;
+  // Longueur totale du flou dans le sens du mouvement, en px sur 1080.
+  longueur: number;
+  // Angle du mouvement à l'écran, en degrés, 0 vers la droite, 90 vers le bas.
+  angle: number;
+  // Vitesse à l'écran, en px sur 1080 par seconde.
+  vitesse: number;
+};
+
+export const FLOU_NUL: FlouCalcule = { sigmaX: 0, sigmaY: 0, longueur: 0, angle: 0, vitesse: 0 };
+
+/**
+ * Flou directionnel depuis la vitesse à l'écran, en % du cadre par
+ * seconde. Rapport largeur sur hauteur du cadre. Le temps d'ouverture
+ * visé est 1/60 de seconde à intensite 1, comme une caméra à 30 images
+ * par seconde avec un obturateur à 180 degrés. Sous le seuil, pas de
+ * flou. La longueur ne dépasse jamais maxFlou, plafond de performance.
+ */
+export const calculerFlou = (
+  vitesseX: number,
+  vitesseY: number,
+  config: ValeursFlouMouvement,
+  rapport = 9 / 16,
+): FlouCalcule => {
+  const vxPx = (vitesseX / 100) * 1080;
+  const vyPx = (vitesseY / 100) * (1080 / Math.max(0.1, rapport));
+  const vitesse = Math.hypot(vxPx, vyPx);
+  const angle = (Math.atan2(vyPx, vxPx) * 180) / Math.PI;
+  if (config.intensite <= 0 || config.maxFlou <= 0 || vitesse <= 0)
+    return { ...FLOU_NUL, angle, vitesse };
+  const seuilPx = (config.seuil / 100) * (1080 / Math.max(0.1, rapport));
+  const utile = Math.max(0, vitesse - seuilPx);
+  const longueur = Math.min(config.maxFlou, (utile * config.intensite) / 60);
+  if (longueur <= 0) return { ...FLOU_NUL, angle, vitesse };
+  return {
+    sigmaX: (longueur / 2) * (Math.abs(vxPx) / vitesse),
+    sigmaY: (longueur / 2) * (Math.abs(vyPx) / vitesse),
+    longueur,
+    angle,
+    vitesse,
+  };
+};
+
+/**
+ * Filtre SVG de flou directionnel, même texte dans le rendu et
+ * l'aperçu. sigma en px sur 1080, k convertit vers la largeur réelle.
+ */
+export const filtreFlouSvg = (id: string, flou: FlouCalcule, k: number): string =>
+  `<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${(flou.sigmaX * k).toFixed(2)} ${(flou.sigmaY * k).toFixed(2)}"/></filter>`;
+
 export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9 / 16): ElementAplati[] => {
   const sortie: { plat: ElementAplati; chemin: number[]; rang: number }[] = [];
   let rang = 0;
@@ -496,6 +810,8 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           // Étape 23 : seuls les masques des groupes contenants découpent
           // l'enfant, jamais celui du parent suivi.
           masques: ancetre?.masques ?? [],
+          etalonnageHerite: ancetre?.etalonnageHerite,
+          flouHerite: ancetre?.flouHerite,
         };
       } else if (ancetre) {
         const centre = poser(ancetre, { x: e.x + v.x, y: e.y + v.y }, ancetre.rotation, ancetre.echelle, rapport);
@@ -506,6 +822,8 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           opacite: ancetre.opacite * v.opacite,
           profondeur: ancetre.profondeur + (e.profondeur ?? 0),
           masques: ancetre.masques,
+          etalonnageHerite: ancetre.etalonnageHerite,
+          flouHerite: ancetre.flouHerite,
         };
       } else {
         tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite, profondeur: e.profondeur ?? 0, masques: [] };
@@ -524,7 +842,13 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
         const masqueGroupe = masqueCadreDe(e, tr, tr.rotation, tr.echelle, t, rapport);
         visiterNiveau(
           e.enfants,
-          masqueGroupe ? { ...tr, masques: [...tr.masques, masqueGroupe] } : tr,
+          {
+            ...tr,
+            masques: masqueGroupe ? [...tr.masques, masqueGroupe] : tr.masques,
+            // Étape 24 : étalonnage et flou du groupe transmis aux enfants.
+            etalonnageHerite: e.etalonnage ?? tr.etalonnageHerite,
+            flouHerite: e.flouMouvement ?? tr.flouHerite,
+          },
           monChemin,
         );
         continue;
@@ -563,6 +887,10 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           profondeur: tr.profondeur,
           masques: masquePropre ? [...tr.masques, masquePropre] : tr.masques,
           deformation: valeursDeformation(e.deformation, t),
+          etalonnage: valeursEtalonnage(e.etalonnage ?? tr.etalonnageHerite, t),
+          flouConfig: valeursFlouMouvement(e.flouMouvement ?? tr.flouHerite, t),
+          vitesse: { x: 0, y: 0 },
+          flou: FLOU_NUL,
         },
         chemin: monChemin,
         rang: rang++,
@@ -678,7 +1006,42 @@ export const sceneAplatie = (
   camera: CameraScene | undefined,
   t: number,
   rapport = 9 / 16,
-): ElementAplati[] => appliquerCamera(aplatirElements(elements, t, rapport), camera, t, rapport);
+  options?: { flouMouvement?: FlouMouvement },
+): ElementAplati[] => {
+  const plats = appliquerCamera(aplatirElements(elements, t, rapport), camera, t, rapport);
+  // Étape 24 : flou de mouvement. Le réglage de scène vaut pour les
+  // éléments sans réglage propre ni de groupe. Sans aucun flou, rien ne
+  // change et aucun calcul en plus. Avec un flou, la vitesse est mesurée
+  // entre t moins 1/60 et t plus 1/60, positions finales caméra comprise,
+  // donc un panoramique de caméra floute aussi, comme une vraie caméra.
+  const configScene = valeursFlouMouvement(options?.flouMouvement, t);
+  const configs = plats.map((plat) => plat.flouConfig ?? configScene);
+  if (!configs.some((config) => config && config.intensite > 0 && config.maxFlou > 0))
+    return plats.map((plat, i) => (configs[i] ? { ...plat, flouConfig: configs[i] } : plat));
+  const pas = 1 / 60;
+  const avant = new Map(
+    appliquerCamera(aplatirElements(elements, t - pas, rapport), camera, t - pas, rapport)
+      .map((plat) => [plat.element.id, plat]),
+  );
+  const apres = new Map(
+    appliquerCamera(aplatirElements(elements, t + pas, rapport), camera, t + pas, rapport)
+      .map((plat) => [plat.element.id, plat]),
+  );
+  return plats.map((plat, i) => {
+    const config = configs[i];
+    if (!config) return plat;
+    const a = avant.get(plat.element.id);
+    const b = apres.get(plat.element.id);
+    if (!a || !b) return { ...plat, flouConfig: config };
+    const vitesse = { x: (b.x - a.x) / (2 * pas), y: (b.y - a.y) / (2 * pas) };
+    return {
+      ...plat,
+      flouConfig: config,
+      vitesse,
+      flou: calculerFlou(vitesse.x, vitesse.y, config, rapport),
+    };
+  });
+};
 
 /** Nombre total d'éléments, enfants des groupes compris. */
 export const compterElements = (elements: ElementLibre[]): number =>

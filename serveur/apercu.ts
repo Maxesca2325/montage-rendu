@@ -5,7 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
-import { COURBES_LIBRES, clipRevelation, courbureUnite, deformationActive, longueurTrace, matriceDeformation, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
+import { COURBES_LIBRES, clipRevelation, courbureUnite, deformationActive, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, grainA, longueurTrace, matriceDeformation, opaciteVignettage, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles, valeursEtalonnage } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -322,28 +322,67 @@ export async function rendreApercuPng(
       }
       return sortie;
     };
-    const morceaux = sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h)
+    // Étape 24 : étalonnage et flou de mouvement, mêmes filtres SVG que
+    // le rendu Remotion, posés dans le même ordre : couleur, flou
+    // directionnel selon la vitesse mesurée, lueur et ombre, masques.
+    const morceaux = sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h, {
+      flouMouvement: planActif.contenu.flouMouvement,
+    })
       .map((plat) => {
-        const inner = dessiner(plat);
-        if (!inner) return "";
+        let sortie = dessiner(plat);
+        if (!sortie) return "";
         const e = plat.element;
-        if (!e.lueur && !e.ombre) return appliquerMasques(plat, inner);
-        const id = `lumiere-${filtres.length}`;
-        const ombres: string[] = [];
-        if (e.ombre)
-          ombres.push(
-            `<feDropShadow dx="${(e.ombre.decalageX * k).toFixed(1)}" dy="${(e.ombre.decalageY * k).toFixed(1)}" stdDeviation="${((e.ombre.flou * k) / 2).toFixed(1)}" flood-color="${esc(e.ombre.couleur)}" flood-opacity="${e.ombre.opacite}"/>`,
-          );
-        if (e.lueur)
-          ombres.push(
-            `<feDropShadow dx="0" dy="0" stdDeviation="${((e.lueur.rayon * k) / 2).toFixed(1)}" flood-color="${esc(e.lueur.couleur ?? e.couleur)}" flood-opacity="${e.lueur.intensite}"/>`,
-          );
-        filtres.push(`<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%">${ombres.join("")}</filter>`);
-        return appliquerMasques(plat, `<g filter="url(#${id})">${inner}</g>`);
+        if (etalonnageCouleurActif(plat.etalonnage)) {
+          const id = `etalonnage-${filtres.length}`;
+          filtres.push(filtreEtalonnageSvg(id, plat.etalonnage));
+          sortie = `<g filter="url(#${id})">${sortie}</g>`;
+        }
+        if (plat.flou.longueur > 0) {
+          const id = `flou-${filtres.length}`;
+          filtres.push(filtreFlouSvg(id, plat.flou, k));
+          sortie = `<g filter="url(#${id})">${sortie}</g>`;
+        }
+        if (e.lueur || e.ombre) {
+          const id = `lumiere-${filtres.length}`;
+          const ombres: string[] = [];
+          if (e.ombre)
+            ombres.push(
+              `<feDropShadow dx="${(e.ombre.decalageX * k).toFixed(1)}" dy="${(e.ombre.decalageY * k).toFixed(1)}" stdDeviation="${((e.ombre.flou * k) / 2).toFixed(1)}" flood-color="${esc(e.ombre.couleur)}" flood-opacity="${e.ombre.opacite}"/>`,
+            );
+          if (e.lueur)
+            ombres.push(
+              `<feDropShadow dx="0" dy="0" stdDeviation="${((e.lueur.rayon * k) / 2).toFixed(1)}" flood-color="${esc(e.lueur.couleur ?? e.couleur)}" flood-opacity="${e.lueur.intensite}"/>`,
+            );
+          filtres.push(`<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%">${ombres.join("")}</filter>`);
+          sortie = `<g filter="url(#${id})">${sortie}</g>`;
+        }
+        return appliquerMasques(plat, sortie);
       })
       .join("");
+    // Étape 24 : étalonnage de scène, fond compris, puis vignettage et
+    // grain déterministe par-dessus, mêmes positions que le rendu.
+    const etalonnageScene = valeursEtalonnage(planActif.contenu.etalonnage, tDansPlan);
+    let scene = morceaux;
+    if (etalonnageCouleurActif(etalonnageScene)) {
+      filtres.push(filtreEtalonnageSvg("etalonnage-scene", etalonnageScene));
+      scene = `<g filter="url(#etalonnage-scene)"><rect width="${w}" height="${h}" fill="${esc(fondCouleur)}"/>${scene}</g>`;
+    }
+    if (etalonnageScene.vignettage > 0) {
+      filtres.push(
+        `<radialGradient id="vignettage" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000000" stop-opacity="0"/><stop offset="100%" stop-color="#000000" stop-opacity="${opaciteVignettage(etalonnageScene.vignettage).toFixed(3)}"/></radialGradient>`,
+      );
+      scene += `<rect width="${w}" height="${h}" fill="url(#vignettage)"/>`;
+    }
+    const grain = grainA(etalonnageScene.graineGrain, tDansPlan, etalonnageScene.grain);
+    if (grain.length)
+      scene += `<g>${grain
+        .map(
+          (point) =>
+            `<circle cx="${((point.x / 100) * w).toFixed(1)}" cy="${((point.y / 100) * h).toFixed(1)}" r="${Math.max(0.3, point.rayon * k).toFixed(2)}" fill="${point.clair ? "#ffffff" : "#000000"}" opacity="${point.opacite.toFixed(3)}"/>`,
+        )
+        .join("")}</g>`;
     const defs = [...filtres, ...masquesSvg];
-    return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + morceaux;
+    return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + scene;
   })() : "";
 
   const guidesSvg = estVertical

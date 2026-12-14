@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { Curseur } from "./Effets";
 
@@ -24,6 +24,10 @@ import { Curseur } from "./Effets";
 // déformation règle échelle non uniforme, inclinaison, perspective et
 // courbure du texte. Les images clés du masque et de la déformation,
 // posées par l'IA, se règlent une par une sans être cassées.
+// Étape 24 : étalonnage et flou de mouvement. Réglages de base aux
+// curseurs, au niveau de la scène (grain et vignettage compris) et sur
+// l'élément choisi. Les images clés posées par l'IA restent intactes :
+// quand un réglage est animé, on le dit et on ne casse rien.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -125,6 +129,14 @@ const FORMES_MASQUE: { nom: string; points: PointMasque[] }[] = [
   { nom: "Bande penchée", points: [{ x: 0, y: 35 }, { x: 100, y: 15 }, { x: 100, y: 65 }, { x: 0, y: 85 }] },
 ];
 
+const ETALONNAGE_DEFAUT: Etalonnage = {
+  contraste: 1, saturation: 1, temperature: 0, teinte: 0,
+  niveauNoir: 0, niveauBlanc: 1, grain: 0, vignettage: 0,
+  graineGrain: 1, imagesCles: [],
+};
+
+const FLOU_DEFAUT: FlouMouvement = { intensite: 1, seuil: 25, maxFlou: 36, imagesCles: [] };
+
 const DEFORMATION_DEFAUT: Deformation = {
   echelleX: 1, echelleY: 1, inclinaisonX: 0, inclinaisonY: 0,
   rotationX: 0, rotationY: 0, courbure: 0, perspective: 900, imagesCles: [],
@@ -158,6 +170,30 @@ export const ReglagesSceneLibre: React.FC<{
       const cible = trouver(p.contenu.elements, element.id);
       if (cible) Object.assign(cible, patch);
     });
+  };
+
+  // Étape 24 : étalonnage et flou de scène, réglages de base.
+  const changerEtalonnageScene = (patch: Partial<Etalonnage>) => {
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre" || !p.contenu.etalonnage) return;
+      Object.assign(p.contenu.etalonnage, patch);
+      // Les niveaux restent dans le bon ordre.
+      if (p.contenu.etalonnage.niveauBlanc - p.contenu.etalonnage.niveauNoir < 0.05)
+        p.contenu.etalonnage.niveauBlanc = Math.min(1, p.contenu.etalonnage.niveauNoir + 0.05);
+    });
+  };
+  const changerFlouScene = (patch: Partial<FlouMouvement>) => {
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre" || !p.contenu.flouMouvement) return;
+      Object.assign(p.contenu.flouMouvement, patch);
+    });
+  };
+  const changerEtalonnageElement = (patch: Partial<Etalonnage>) => {
+    if (!element?.etalonnage) return;
+    const etalonnage = { ...element.etalonnage, ...patch };
+    if (etalonnage.niveauBlanc - etalonnage.niveauNoir < 0.05)
+      etalonnage.niveauBlanc = Math.min(1, etalonnage.niveauNoir + 0.05);
+    changerElement({ etalonnage });
   };
 
   // Étape 21 : caméra de scène, réglée image clé par image clé.
@@ -553,6 +589,87 @@ export const ReglagesSceneLibre: React.FC<{
               </div>
             </>
           ) : null}
+        </>
+      )}
+
+      <label>Étalonnage de la scène</label>
+      {!c.etalonnage ? (
+        <>
+          <div className="puces">
+            <button onClick={() => { memoriser(); modifier((p) => { if (p.contenu.type === "scene-libre") p.contenu.etalonnage = { ...ETALONNAGE_DEFAUT, imagesCles: [] }; }); }}>
+              Ajouter un étalonnage
+            </button>
+          </div>
+          <p className="discret">
+            Contraste, saturation, température, teinte, niveaux, grain de film et vignettage sur toute la
+            scène. L'IA peut aussi l'animer avec des images clés.
+          </p>
+        </>
+      ) : c.etalonnage.imagesCles.length ? (
+        <>
+          <p className="discret">
+            Cet étalonnage est animé par {c.etalonnage.imagesCles.length} image(s) clé(s) posée(s) par
+            l'IA : les valeurs de base ne s'affichent pas, demande à l'IA de le corriger ou retire-le.
+          </p>
+          <div className="puces">
+            <button className="danger" onClick={() => { memoriser(); modifier((p) => { if (p.contenu.type === "scene-libre") p.contenu.etalonnage = undefined; }); }}>
+              Retirer l'étalonnage
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Curseur libelle="Contraste" valeur={c.etalonnage.contraste} min={0} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ contraste: v })} />
+          <Curseur libelle="Saturation" valeur={c.etalonnage.saturation} min={0} max={3} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ saturation: v })} />
+          <Curseur libelle="Température, froid vers chaud" valeur={c.etalonnage.temperature} min={-1} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ temperature: v })} />
+          <Curseur libelle="Teinte (°)" valeur={c.etalonnage.teinte} min={-180} max={180} pas={1} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ teinte: v })} />
+          <Curseur libelle="Niveau noir" valeur={c.etalonnage.niveauNoir} min={0} max={0.9} pas={0.01} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ niveauNoir: v })} />
+          <Curseur libelle="Niveau blanc" valeur={c.etalonnage.niveauBlanc} min={0.1} max={1} pas={0.01} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ niveauBlanc: v })} />
+          <Curseur libelle="Grain de film" valeur={c.etalonnage.grain} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ grain: v })} />
+          <Curseur libelle="Vignettage, coins sombres" valeur={c.etalonnage.vignettage} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageScene({ vignettage: v })} />
+          <div className="puces">
+            <button className="danger" onClick={() => { memoriser(); modifier((p) => { if (p.contenu.type === "scene-libre") p.contenu.etalonnage = undefined; }); }}>
+              Retirer l'étalonnage
+            </button>
+          </div>
+        </>
+      )}
+
+      <label>Flou de mouvement de la scène</label>
+      {!c.flouMouvement ? (
+        <>
+          <div className="puces">
+            <button onClick={() => { memoriser(); modifier((p) => { if (p.contenu.type === "scene-libre") p.contenu.flouMouvement = { ...FLOU_DEFAUT, imagesCles: [] }; }); }}>
+              Ajouter un flou de mouvement
+            </button>
+          </div>
+          <p className="discret">
+            Les éléments rapides laissent une traînée dans le sens de leur mouvement, comme une vraie
+            caméra. Les éléments lents ou immobiles restent nets.
+          </p>
+        </>
+      ) : c.flouMouvement.imagesCles.length ? (
+        <>
+          <p className="discret">
+            Ce flou est animé par {c.flouMouvement.imagesCles.length} image(s) clé(s) posée(s) par l'IA :
+            les valeurs de base ne s'affichent pas, demande à l'IA de le corriger ou retire-le.
+          </p>
+          <div className="puces">
+            <button className="danger" onClick={() => { memoriser(); modifier((p) => { if (p.contenu.type === "scene-libre") p.contenu.flouMouvement = undefined; }); }}>
+              Retirer le flou
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <Curseur libelle="Force du flou" valeur={c.flouMouvement.intensite} min={0} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerFlouScene({ intensite: v })} />
+          <Curseur libelle="Vitesse minimum pour flouter" valeur={c.flouMouvement.seuil} min={0} max={120} pas={1} memoriser={memoriser} changer={(v) => changerFlouScene({ seuil: v })} />
+          <Curseur libelle="Longueur maximum du flou" valeur={c.flouMouvement.maxFlou} min={0} max={80} pas={1} memoriser={memoriser} changer={(v) => changerFlouScene({ maxFlou: v })} />
+          <div className="puces">
+            <button className="danger" onClick={() => { memoriser(); modifier((p) => { if (p.contenu.type === "scene-libre") p.contenu.flouMouvement = undefined; }); }}>
+              Retirer le flou
+            </button>
+          </div>
         </>
       )}
 
@@ -1052,6 +1169,87 @@ export const ReglagesSceneLibre: React.FC<{
               </div>
             </>
           ) : null}
+
+          <label>Étalonnage de cet élément</label>
+          {!element.etalonnage ? (
+            <>
+              <div className="puces">
+                <button onClick={() => { memoriser(); changerElement({ etalonnage: { ...ETALONNAGE_DEFAUT, imagesCles: [] } }); }}>
+                  Ajouter un étalonnage
+                </button>
+              </div>
+              <p className="discret">
+                Contraste, saturation, température, teinte et niveaux sur cet élément seul
+                {element.type === "groupe" ? ", transmis à ses enfants sans réglage propre" : ""}.
+                Le grain et le vignettage se règlent au niveau de la scène.
+              </p>
+            </>
+          ) : element.etalonnage.imagesCles.length ? (
+            <>
+              <p className="discret">
+                Cet étalonnage est animé par {element.etalonnage.imagesCles.length} image(s) clé(s)
+                posée(s) par l'IA : les valeurs de base ne s'affichent pas.
+              </p>
+              <div className="puces">
+                <button className="danger" onClick={() => { memoriser(); changerElement({ etalonnage: undefined }); }}>
+                  Retirer l'étalonnage
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Curseur libelle="Contraste" valeur={element.etalonnage.contraste} min={0} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageElement({ contraste: v })} />
+              <Curseur libelle="Saturation" valeur={element.etalonnage.saturation} min={0} max={3} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageElement({ saturation: v })} />
+              <Curseur libelle="Température, froid vers chaud" valeur={element.etalonnage.temperature} min={-1} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerEtalonnageElement({ temperature: v })} />
+              <Curseur libelle="Teinte (°)" valeur={element.etalonnage.teinte} min={-180} max={180} pas={1} memoriser={memoriser} changer={(v) => changerEtalonnageElement({ teinte: v })} />
+              <Curseur libelle="Niveau noir" valeur={element.etalonnage.niveauNoir} min={0} max={0.9} pas={0.01} memoriser={memoriser} changer={(v) => changerEtalonnageElement({ niveauNoir: v })} />
+              <Curseur libelle="Niveau blanc" valeur={element.etalonnage.niveauBlanc} min={0.1} max={1} pas={0.01} memoriser={memoriser} changer={(v) => changerEtalonnageElement({ niveauBlanc: v })} />
+              <div className="puces">
+                <button className="danger" onClick={() => { memoriser(); changerElement({ etalonnage: undefined }); }}>
+                  Retirer l'étalonnage
+                </button>
+              </div>
+            </>
+          )}
+
+          <label>Flou de mouvement de cet élément</label>
+          {!element.flouMouvement ? (
+            <>
+              <div className="puces">
+                <button onClick={() => { memoriser(); changerElement({ flouMouvement: { ...FLOU_DEFAUT, imagesCles: [] } }); }}>
+                  Ajouter un flou de mouvement
+                </button>
+              </div>
+              <p className="discret">
+                Traînée dans le sens du mouvement quand cet élément va vite
+                {element.type === "groupe" ? ", transmis à ses enfants sans réglage propre" : ""}.
+                Sans réglage propre, celui de la scène s'applique.
+              </p>
+            </>
+          ) : element.flouMouvement.imagesCles.length ? (
+            <>
+              <p className="discret">
+                Ce flou est animé par {element.flouMouvement.imagesCles.length} image(s) clé(s) posée(s)
+                par l'IA : les valeurs de base ne s'affichent pas.
+              </p>
+              <div className="puces">
+                <button className="danger" onClick={() => { memoriser(); changerElement({ flouMouvement: undefined }); }}>
+                  Retirer le flou
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Curseur libelle="Force du flou" valeur={element.flouMouvement.intensite} min={0} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerElement({ flouMouvement: { ...element.flouMouvement!, intensite: v } })} />
+              <Curseur libelle="Vitesse minimum pour flouter" valeur={element.flouMouvement.seuil} min={0} max={120} pas={1} memoriser={memoriser} changer={(v) => changerElement({ flouMouvement: { ...element.flouMouvement!, seuil: v } })} />
+              <Curseur libelle="Longueur maximum du flou" valeur={element.flouMouvement.maxFlou} min={0} max={80} pas={1} memoriser={memoriser} changer={(v) => changerElement({ flouMouvement: { ...element.flouMouvement!, maxFlou: v } })} />
+              <div className="puces">
+                <button className="danger" onClick={() => { memoriser(); changerElement({ flouMouvement: undefined }); }}>
+                  Retirer le flou
+                </button>
+              </div>
+            </>
+          )}
 
           <label>Suit un autre élément (parent)</label>
           <div className="puces">

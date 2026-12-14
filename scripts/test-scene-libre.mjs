@@ -1,6 +1,6 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, DEFORMATION_NEUTRE, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, clipRevelation, compterElements, couleurAvecOpacite, courbureUnite, deformationActive, elementsTries, facteurProfondeur, filtreLumiere, longueurTrace, masqueCadreDe, masqueCssUrl, matriceDeformation, particulesA, pointsMasqueA, polygoneCadre, progression, reechantillonnerPolygone, reglagesParticules, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursCamera, valeursDeformation, valeursElement } from "../src/sceneLibreLogique.ts";
+import { COURBES_LIBRES, DEFORMATION_NEUTRE, ETALONNAGE_NEUTRE, FLOU_NUL, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, calculerFlou, clipRevelation, compterElements, couleurAvecOpacite, courbureUnite, deformationActive, elementsTries, etalonnageCouleurActif, facteurProfondeur, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCadreDe, masqueCssUrl, matriceDeformation, matriceEtalonnage, opaciteVignettage, particulesA, penteEtalonnage, pointsMasqueA, polygoneCadre, progression, reechantillonnerPolygone, reglagesParticules, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursCamera, valeursDeformation, valeursElement, valeursEtalonnage, valeursFlouMouvement, vignettageCss } from "../src/sceneLibreLogique.ts";
 import { NOMBRE_PARTICULES_DEFAUT, verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 
@@ -631,6 +631,225 @@ if (ok23.ok) {
   const rideauFin = sceneAplatie(c23c.elements, c23c.camera, 2.4, 9 / 16).find((e) => e.element.id === "rideau");
   verifier("masque inversé : le trou grandit",
     rideauDebut.masques[0].inverser === true && largeurMasque(rideauFin) > largeurMasque(rideauDebut) * 2);
+}
+
+
+// Étape 24 : étalonnage, valeurs, matrice, pente, filtre.
+verifier("sans étalonnage : neutre et inactif",
+  JSON.stringify(valeursEtalonnage(undefined, 1)) === JSON.stringify(ETALONNAGE_NEUTRE)
+  && !etalonnageCouleurActif(ETALONNAGE_NEUTRE));
+const etalBase = { ...ETALONNAGE_NEUTRE, contraste: 1.2, saturation: 0.5, imagesCles: [] };
+verifier("étalonnage de base fixe et actif",
+  valeursEtalonnage(etalBase, 3).contraste === 1.2 && etalonnageCouleurActif(valeursEtalonnage(etalBase, 3)));
+const etalAnime = { ...ETALONNAGE_NEUTRE, graineGrain: 9, imagesCles: [
+  { t: 0, contraste: 0.8, saturation: 0.4, temperature: -1, teinte: 0, niveauNoir: 0, niveauBlanc: 1, grain: 0, vignettage: 0, courbe: "lineaire" },
+  { t: 2, contraste: 1.2, saturation: 1.4, temperature: 1, teinte: 20, niveauNoir: 0.1, niveauBlanc: 0.9, grain: 0.6, vignettage: 0.8, courbe: "lineaire" },
+] };
+const etalMilieu = valeursEtalonnage(etalAnime, 1);
+verifier("étalonnage animé au milieu : moitié du chemin",
+  proche(etalMilieu.contraste, 1) && proche(etalMilieu.saturation, 0.9)
+  && proche(etalMilieu.temperature, 0) && proche(etalMilieu.teinte, 10)
+  && proche(etalMilieu.niveauNoir, 0.05) && proche(etalMilieu.grain, 0.3)
+  && etalMilieu.graineGrain === 9);
+verifier("étalonnage avant et après les clés",
+  valeursEtalonnage(etalAnime, -1).temperature === -1 && valeursEtalonnage(etalAnime, 9).vignettage === 0.8);
+const matriceNeutre = matriceEtalonnage(ETALONNAGE_NEUTRE);
+verifier("matrice neutre : identité",
+  matriceNeutre.every((n, i) => proche(n, [1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0][i], 1e-9)));
+const matriceGris = matriceEtalonnage({ ...ETALONNAGE_NEUTRE, saturation: 0 });
+verifier("saturation 0 : les trois canaux donnent le même gris",
+  [0, 5, 10].every((debut) => matriceGris.slice(debut, debut + 3).every((n, i) => proche(n, [0.213, 0.715, 0.072][i], 1e-9))));
+const matriceChaude = matriceEtalonnage({ ...ETALONNAGE_NEUTRE, temperature: 1 });
+verifier("température chaude : rouge monté, bleu baissé",
+  proche(matriceChaude[0], 1.25) && proche(matriceChaude[12], 0.75));
+verifier("pente neutre : 1 et décalage 0",
+  penteEtalonnage(ETALONNAGE_NEUTRE).pente === 1 && penteEtalonnage(ETALONNAGE_NEUTRE).decalage === 0);
+const penteNiveaux = penteEtalonnage({ ...ETALONNAGE_NEUTRE, niveauNoir: 0.1, niveauBlanc: 0.9 });
+verifier("niveaux : noir vers 0, blanc vers 1",
+  proche(penteNiveaux.pente * 0.1 + penteNiveaux.decalage, 0, 1e-9)
+  && proche(penteNiveaux.pente * 0.9 + penteNiveaux.decalage, 1, 1e-9));
+const filtreEtal = filtreEtalonnageSvg("test-etal", { ...ETALONNAGE_NEUTRE, contraste: 1.2 });
+verifier("filtre étalonnage SVG : matrice et transfert",
+  filtreEtal.includes('id="test-etal"') && filtreEtal.includes("feColorMatrix")
+  && filtreEtal.includes("feComponentTransfer") && filtreEtal.includes('slope="1.2000"'));
+
+// Grain déterministe et vignettage.
+verifier("grain éteint : aucun point", grainA(1, 0.5, 0).length === 0);
+const grain1 = grainA(24, 0.5, 0.5);
+const grain2 = grainA(24, 0.5, 0.5);
+verifier("grain déterministe : même graine, même instant, mêmes points",
+  JSON.stringify(grain1) === JSON.stringify(grain2) && grain1.length === 450);
+verifier("grain : autre graine, autre tirage",
+  JSON.stringify(grainA(25, 0.5, 0.5)) !== JSON.stringify(grain1));
+verifier("grain : image suivante, tirage différent",
+  JSON.stringify(grainA(24, 0.5 + 1 / 30, 0.5)) !== JSON.stringify(grain1));
+verifier("grain : même image dans la même trentième de seconde",
+  JSON.stringify(grainA(24, 0.51, 0.5)) === JSON.stringify(grainA(24, 0.52, 0.5)));
+verifier("grain borné : 900 points au plus, positions dans le cadre",
+  grainA(1, 0, 1).length === 900
+  && grainA(1, 0, 1).every((pt) => pt.x >= 0 && pt.x < 100 && pt.y >= 0 && pt.y < 100 && pt.opacite > 0));
+verifier("vignettage : opacité bornée et voile CSS",
+  opaciteVignettage(0) === 0 && proche(opaciteVignettage(1), 0.85)
+  && vignettageCss(0.5).includes("rgba(0,0,0,0.425)") && vignettageCss(0.5).includes("55%"));
+
+// Flou de mouvement : réglage animé, calcul directionnel borné.
+verifier("sans flou : pas de réglage", valeursFlouMouvement(undefined, 1) === undefined);
+const flouAnime = { intensite: 1, seuil: 20, maxFlou: 30, imagesCles: [
+  { t: 0, intensite: 0, maxFlou: 10, courbe: "lineaire" },
+  { t: 2, intensite: 2, maxFlou: 50, courbe: "lineaire" },
+] };
+verifier("flou animé au milieu, seuil de base gardé",
+  valeursFlouMouvement(flouAnime, 1).intensite === 1
+  && valeursFlouMouvement(flouAnime, 1).maxFlou === 30
+  && valeursFlouMouvement(flouAnime, 1).seuil === 20);
+const configFlou = { intensite: 1, seuil: 25, maxFlou: 36 };
+verifier("élément immobile : pas de flou",
+  calculerFlou(0, 0, configFlou, 9 / 16).longueur === 0);
+verifier("élément lent sous le seuil : net",
+  calculerFlou(5, 0, configFlou, 9 / 16).longueur === 0);
+const flouDroite = calculerFlou(120, 0, configFlou, 9 / 16);
+verifier("flou horizontal : sigmaX seul, angle 0",
+  flouDroite.sigmaX > 0 && flouDroite.sigmaY === 0 && flouDroite.angle === 0);
+const flouBas = calculerFlou(0, 120, configFlou, 9 / 16);
+verifier("flou vertical : sigmaY seul, angle 90",
+  flouBas.sigmaY > 0 && flouBas.sigmaX === 0 && proche(flouBas.angle, 90, 1e-9));
+const flouDiag = calculerFlou(90, 50, configFlou, 9 / 16);
+verifier("flou diagonal : deux composantes, angle entre 0 et 90",
+  flouDiag.sigmaX > 0 && flouDiag.sigmaY > 0 && flouDiag.angle > 0 && flouDiag.angle < 90);
+verifier("flou borné par maxFlou même très vite",
+  calculerFlou(5000, 5000, configFlou, 9 / 16).longueur === 36);
+verifier("intensite 0 : flou éteint",
+  calculerFlou(500, 0, { ...configFlou, intensite: 0 }, 9 / 16).longueur === 0);
+verifier("plus vite, plus de flou",
+  calculerFlou(200, 0, configFlou, 9 / 16).longueur > calculerFlou(80, 0, configFlou, 9 / 16).longueur);
+verifier("filtre flou SVG : écarts types directionnels",
+  filtreFlouSvg("test-flou", flouDroite, 0.5).includes("feGaussianBlur")
+  && filtreFlouSvg("test-flou", flouDroite, 1).includes(`${flouDroite.sigmaX.toFixed(2)} 0.00`));
+
+// Vitesse mesurée dans la scène aplatie : élément, groupe, scène, caméra.
+const rapide = [base("vite", { x: 10, y: 50, flouMouvement: { intensite: 1, seuil: 10, maxFlou: 40, imagesCles: [] },
+  imagesCles: [
+    { t: 0, x: 0, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" },
+    { t: 1, x: 80, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" },
+  ] })];
+const platRapide = sceneAplatie(rapide, undefined, 0.5, 9 / 16)[0];
+verifier("vitesse mesurée depuis les images clés",
+  proche(platRapide.vitesse.x, 80, 1e-6) && proche(platRapide.vitesse.y, 0, 1e-6)
+  && platRapide.flou.longueur > 0 && platRapide.flou.sigmaY === 0);
+const lent = [base("lent", { flouMouvement: { intensite: 1, seuil: 25, maxFlou: 40, imagesCles: [] },
+  imagesCles: [
+    { t: 0, x: 0, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" },
+    { t: 4, x: 8, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" },
+  ] })];
+verifier("élément lent avec flou posé : reste net",
+  sceneAplatie(lent, undefined, 2, 9 / 16)[0].flou.longueur === 0);
+verifier("sans réglage de flou : vitesse non mesurée, flou nul",
+  sceneAplatie([base("a")], undefined, 0, 9 / 16)[0].flou === FLOU_NUL);
+const platFlouScene = sceneAplatie(rapide.map((e) => ({ ...e, flouMouvement: undefined })), undefined, 0.5, 9 / 16,
+  { flouMouvement: { intensite: 1, seuil: 10, maxFlou: 40, imagesCles: [] } })[0];
+verifier("flou de scène appliqué par défaut", platFlouScene.flou.longueur > 0);
+const platFlouPropre = sceneAplatie(
+  [base("vite", { x: 10, y: 50, flouMouvement: { intensite: 0, seuil: 0, maxFlou: 40, imagesCles: [] },
+    imagesCles: rapide[0].imagesCles })],
+  undefined, 0.5, 9 / 16,
+  { flouMouvement: { intensite: 1, seuil: 0, maxFlou: 40, imagesCles: [] } })[0];
+verifier("flou propre éteint gagne sur le flou de scène", platFlouPropre.flou.longueur === 0);
+const groupeEtal = [base("g", { type: "groupe", x: 50, y: 50,
+  etalonnage: { ...ETALONNAGE_NEUTRE, saturation: 1.6, imagesCles: [] },
+  flouMouvement: { intensite: 1, seuil: 10, maxFlou: 40, imagesCles: [] },
+  imagesCles: [
+    { t: 0, x: -40, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" },
+    { t: 1, x: 40, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" },
+  ],
+  enfants: [
+    base("enfant", { x: 0, y: 0 }),
+    base("enfant-propre", { x: 0, y: 10, etalonnage: { ...ETALONNAGE_NEUTRE, saturation: 0.2, imagesCles: [] } }),
+  ] })];
+const platsGroupe = sceneAplatie(groupeEtal, undefined, 0.5, 9 / 16);
+verifier("étalonnage et flou de groupe transmis aux enfants",
+  platsGroupe.find((e) => e.element.id === "enfant").etalonnage.saturation === 1.6
+  && platsGroupe.find((e) => e.element.id === "enfant").flou.longueur > 0);
+verifier("étalonnage propre de l'enfant gagne, sans cumul",
+  platsGroupe.find((e) => e.element.id === "enfant-propre").etalonnage.saturation === 0.2);
+const camPanFlou = { imagesCles: [
+  { t: 0, x: -30, y: 0, zoom: 1, rotation: 0, courbe: "lineaire" },
+  { t: 1, x: 30, y: 0, zoom: 1, rotation: 0, courbe: "lineaire" },
+] };
+const platCamFlou = sceneAplatie(
+  [base("fixe", { flouMouvement: { intensite: 1, seuil: 10, maxFlou: 40, imagesCles: [] } })],
+  camPanFlou, 0.5, 9 / 16)[0];
+verifier("panoramique de caméra : l'élément fixe floute à l'écran",
+  platCamFlou.vitesse.x < 0 && platCamFlou.flou.longueur > 0);
+
+// Schéma : étalonnage et flou valides, refus clairs, ancien projet valide.
+const projetScene24 = (elements, extra = {}) => ({
+  version: 1, titre: "Test", format: "9:16",
+  plans: [{ id: "p1", duree: 3, contenu: { type: "scene-libre", fond: "sombre", elements, ...extra } }],
+  calques: [],
+});
+verifier("étalonnage de scène valide, défauts remplis", (() => {
+  const r = verifierProjet(projetScene24([{ id: "a", type: "cercle" }],
+    { etalonnage: { grain: 0.4, vignettage: 0.5 }, flouMouvement: {} }));
+  const c = r.ok && r.projet.plans[0].contenu;
+  return r.ok && c.etalonnage.contraste === 1 && c.etalonnage.graineGrain === 1
+    && c.flouMouvement.intensite === 1 && c.flouMouvement.seuil === 25 && c.flouMouvement.maxFlou === 36;
+})());
+verifier("étalonnage et flou d'élément valides", verifierProjet(projetScene24([
+  { id: "a", type: "image", src: "https://exemple.fr/a.jpg",
+    etalonnage: { saturation: 0 }, flouMouvement: { intensite: 1.5 } },
+])).ok);
+verifier("grain sur un élément refusé", !verifierProjet(projetScene24([
+  { id: "a", type: "cercle", etalonnage: { grain: 0.5 } },
+])).ok);
+verifier("vignettage animé sur un élément refusé", !verifierProjet(projetScene24([
+  { id: "a", type: "cercle", etalonnage: { imagesCles: [{ t: 0, vignettage: 0.5 }] } },
+])).ok);
+verifier("niveaux inversés refusés", !verifierProjet(projetScene24([
+  { id: "a", type: "cercle" },
+], { etalonnage: { niveauNoir: 0.8, niveauBlanc: 0.2 } })).ok);
+verifier("contraste hors bornes refusé", !verifierProjet(projetScene24([
+  { id: "a", type: "cercle", etalonnage: { contraste: 9 } },
+])).ok);
+verifier("maxFlou hors bornes refusé", !verifierProjet(projetScene24([
+  { id: "a", type: "cercle", flouMouvement: { maxFlou: 400 } },
+])).ok);
+verifier("flou de scène sur trop d'éléments refusé", !verifierProjet(projetScene24(
+  Array.from({ length: 61 }, (_, i) => ({ id: `e${i}`, type: "cercle" })),
+  { flouMouvement: {} },
+)).ok);
+verifier("ancien projet sans étalonnage ni flou valide", (() => {
+  const r = verifierProjet(projetScene24([{ id: "a", type: "cercle" }]));
+  return r.ok && r.projet.plans[0].contenu.etalonnage === undefined
+    && r.projet.plans[0].contenu.flouMouvement === undefined
+    && r.projet.plans[0].contenu.elements[0].etalonnage === undefined;
+})());
+
+// Exemple de l'étape 24 : valide, titre rapide flou puis net, balle
+// diagonale floue, légende nette, étalonnage animé et de groupe.
+const exemple24 = JSON.parse(readFileSync(new URL("../projets/exemple-flou-etalonnage.json", import.meta.url), "utf8"));
+const ok24 = verifierProjet(exemple24);
+verifier("exemple flou et étalonnage valide", ok24.ok, ok24.ok ? "" : ok24.erreurs.join(" ; "));
+if (ok24.ok) {
+  const c24a = ok24.projet.plans[0].contenu;
+  const titreVite = sceneAplatie(c24a.elements, c24a.camera, 0.2, 9 / 16,
+    { flouMouvement: c24a.flouMouvement }).find((e) => e.element.id === "titre-rapide");
+  const titreNet = sceneAplatie(c24a.elements, c24a.camera, 2.5, 9 / 16,
+    { flouMouvement: c24a.flouMouvement }).find((e) => e.element.id === "titre-rapide");
+  verifier("le titre rapide floute pendant sa traversée, puis redevient net",
+    titreVite.flou.longueur > 5 && titreNet.flou.longueur === 0);
+  const etalDebut = valeursEtalonnage(c24a.etalonnage, 0);
+  const etalFin = valeursEtalonnage(c24a.etalonnage, 3.2);
+  verifier("l'étalonnage de scène passe du froid au chaud avec grain",
+    etalDebut.temperature < 0 && etalFin.temperature > 0 && etalFin.grain > etalDebut.grain);
+  const c24b = ok24.projet.plans[1].contenu;
+  const plats24b = sceneAplatie(c24b.elements, c24b.camera, 0.7, 9 / 16,
+    { flouMouvement: c24b.flouMouvement });
+  const balle = plats24b.find((e) => e.element.id === "balle");
+  const legende = plats24b.find((e) => e.element.id === "legende");
+  verifier("la balle floute en diagonale, la légende reste nette",
+    balle.flou.sigmaX > 0 && balle.flou.sigmaY > 0 && legende.flou.longueur === 0);
+  verifier("le badge reçoit l'étalonnage de son groupe",
+    plats24b.find((e) => e.element.id === "badge-fond").etalonnage.saturation === 1.5);
 }
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe");

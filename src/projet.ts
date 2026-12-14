@@ -310,6 +310,97 @@ export const schemaDeformation = z.object({
 });
 export type Deformation = z.infer<typeof schemaDeformation>;
 
+
+// Étape 24 : étalonnage simple, au niveau de la scène libre ou d'un
+// élément. contraste et saturation valent 1 au neutre. temperature va de
+// -1 (froid, vers le bleu) à 1 (chaud, vers le rouge). teinte tourne les
+// couleurs, en degrés. niveauNoir et niveauBlanc resserrent les niveaux :
+// tout ce qui est sous niveauNoir devient noir, tout ce qui est au-dessus
+// de niveauBlanc devient blanc, le reste est étiré entre les deux.
+// grain et vignettage ne valent qu'au niveau de la scène entière, car ce
+// sont des effets de cadre : sur un élément ils sont refusés par
+// erreursSceneLibre. grain de 0 à 1, tirage déterministe par graineGrain :
+// même graine et même instant, même grain dans l'aperçu du téléphone,
+// dans render_frame et dans l'export. vignettage de 0 à 1 assombrit les
+// coins du cadre. imagesCles anime chaque réglage : un champ absent dans
+// une image vaut sa valeur neutre. Sur un groupe, l'étalonnage se transmet
+// aux enfants qui n'en ont pas, il ne se cumule pas avec le leur.
+const champsEtalonnage = {
+  contraste: z.number().min(0).max(2).default(1),
+  saturation: z.number().min(0).max(3).default(1),
+  temperature: z.number().min(-1).max(1).default(0),
+  teinte: z.number().min(-180).max(180).default(0),
+  niveauNoir: z.number().min(0).max(0.9).default(0),
+  niveauBlanc: z.number().min(0.1).max(1).default(1),
+  grain: z.number().min(0).max(1).default(0),
+  vignettage: z.number().min(0).max(1).default(0),
+};
+
+export const schemaImageCleEtalonnage = z.object({
+  t: z.number().min(0).max(60 * 60),
+  ...champsEtalonnage,
+  // Courbe utilisée pour arriver à cette image clé.
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+export type ImageCleEtalonnage = z.infer<typeof schemaImageCleEtalonnage>;
+
+export const schemaEtalonnage = z
+  .object({
+    ...champsEtalonnage,
+    // Graine du grain déterministe, au niveau scène. Même graine, même image.
+    graineGrain: z.number().int().min(0).max(999999).default(1),
+    imagesCles: z.array(schemaImageCleEtalonnage).max(50).default([]),
+  })
+  .superRefine((etalonnage, ctx) => {
+    const verifierNiveaux = (noir: number, blanc: number, chemin: (string | number)[]) => {
+      if (blanc - noir < 0.05)
+        ctx.addIssue({
+          code: "custom",
+          path: chemin,
+          message: "niveaux trop resserrés : niveauBlanc doit dépasser niveauNoir d'au moins 0,05",
+        });
+    };
+    verifierNiveaux(etalonnage.niveauNoir, etalonnage.niveauBlanc, ["niveauBlanc"]);
+    etalonnage.imagesCles.forEach((cle, i) =>
+      verifierNiveaux(cle.niveauNoir, cle.niveauBlanc, ["imagesCles", i, "niveauBlanc"]),
+    );
+  });
+export type Etalonnage = z.infer<typeof schemaEtalonnage>;
+
+// Étape 24 : flou de mouvement directionnel, au niveau de la scène libre
+// (réglage par défaut de tous les éléments) ou d'un élément (il remplace
+// celui de la scène). La vitesse réelle de l'élément à l'écran est
+// mesurée dans sceneAplatie, parent, groupe et caméra compris : plus
+// l'élément va vite, plus le flou s'étire dans le sens du mouvement,
+// comme une vraie caméra. intensite règle la force, 0 éteint, 1 est le
+// rendu caméra habituel, 2 double. seuil : en dessous de cette vitesse,
+// en % de hauteur du cadre par seconde, pas de flou, pour garder les
+// mouvements lents nets. maxFlou borne la longueur du flou, en px sur
+// 1080 de large, plafond technique pour le téléphone : 80 au plus, et
+// 60 éléments flous au plus dans une scène, contrôlé plus bas.
+// imagesCles anime intensite et maxFlou. Sur un groupe, le réglage se
+// transmet aux enfants qui n'en ont pas. À ne pas confondre avec le
+// flouMouvement booléen du plan entier, qui reste inchangé.
+const champsFlouMouvement = {
+  intensite: z.number().min(0).max(2).default(1),
+  maxFlou: z.number().min(0).max(80).default(36),
+};
+
+export const schemaImageCleFlouMouvement = z.object({
+  t: z.number().min(0).max(60 * 60),
+  ...champsFlouMouvement,
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+export type ImageCleFlouMouvement = z.infer<typeof schemaImageCleFlouMouvement>;
+
+export const schemaFlouMouvement = z.object({
+  ...champsFlouMouvement,
+  // Vitesse en % de hauteur du cadre par seconde sous laquelle rien ne floute.
+  seuil: z.number().min(0).max(200).default(25),
+  imagesCles: z.array(schemaImageCleFlouMouvement).max(50).default([]),
+});
+export type FlouMouvement = z.infer<typeof schemaFlouMouvement>;
+
 export const schemaElementLibre = z.object({
   id: z.string().min(1).max(60),
   type: z.enum(TYPES_ELEMENT_LIBRE),
@@ -375,6 +466,12 @@ export const schemaElementLibre = z.object({
   // Étape 23 : déformation simple, pour image, texte, compteur, rectangle
   // et cercle. Refusée sur les autres types par erreursSceneLibre.
   deformation: schemaDeformation.optional(),
+  // Étape 24 : étalonnage de cet élément, ou transmis aux enfants d'un
+  // groupe. Grain et vignettage y sont refusés, ils sont pour la scène.
+  etalonnage: schemaEtalonnage.optional(),
+  // Étape 24 : flou de mouvement de cet élément, ou transmis aux enfants
+  // d'un groupe. Absent : celui de la scène, sinon pas de flou.
+  flouMouvement: schemaFlouMouvement.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -404,6 +501,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   // Étape 22 : plafond technique de particules dans toute la scène,
   // pour garder l'aperçu fluide sur téléphone.
   let totalParticules = 0;
+  // Étape 24 : plafond technique d'éléments avec flou de mouvement.
+  let totalFlous = 0;
   const visiter = (niveau: ElementLibre[], profondeur: number) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
     for (const e of niveau) {
@@ -427,6 +526,15 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         (e.deformation.courbure !== 0 || e.deformation.imagesCles.some((cle) => cle.courbure !== 0))
       )
         erreurs.push(`${e.id} : courbure seulement pour un texte ou un compteur`);
+      // Étape 24 : grain et vignettage sont des effets de cadre, scène seulement.
+      if (
+        e.etalonnage &&
+        (e.etalonnage.grain > 0 ||
+          e.etalonnage.vignettage > 0 ||
+          e.etalonnage.imagesCles.some((cle) => cle.grain > 0 || cle.vignettage > 0))
+      )
+        erreurs.push(`${e.id} : grain et vignettage seulement dans l'étalonnage de la scène, pas sur un élément`);
+      if (e.flouMouvement && e.type !== "groupe") totalFlous++;
       if (profondeur > 5) erreurs.push(`${e.id} : groupes imbriqués trop profondément (5 niveaux au plus)`);
       if (e.parent) {
         if (e.parent === e.id) erreurs.push(`${e.id} : un élément ne peut pas être son propre parent`);
@@ -450,6 +558,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   };
   visiter(elements, 1);
   if (total > 300) erreurs.push(`scène trop grande : ${total} éléments, 300 au plus`);
+  if (totalFlous > 60)
+    erreurs.push(`trop d'éléments avec flou de mouvement : ${totalFlous} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
   if (totalParticules > 600)
     erreurs.push(`trop de particules : ${totalParticules} dans la scène, 600 au plus (plafond technique pour le téléphone)`);
   return erreurs;
@@ -485,10 +595,32 @@ export const schemaContenuSceneLibre = z
     elements: z.array(schemaElementLibre).min(1).max(120),
     // Étape 21 : caméra de scène. Absente : vue fixe, comme avant.
     camera: schemaCameraScene.optional(),
+    // Étape 24 : étalonnage de toute la scène, grain et vignettage compris.
+    // Absent : image neutre, comme avant.
+    etalonnage: schemaEtalonnage.optional(),
+    // Étape 24 : flou de mouvement par défaut de tous les éléments.
+    // Un élément avec son propre flouMouvement garde le sien.
+    flouMouvement: schemaFlouMouvement.optional(),
   })
   .superRefine((contenu, ctx) => {
     for (const message of erreursSceneLibre(contenu.elements))
       ctx.addIssue({ code: "custom", path: ["elements"], message });
+    // Étape 24 : le flou de scène s'applique à chaque élément dessiné,
+    // même plafond technique de 60 que le flou par élément.
+    if (contenu.flouMouvement) {
+      const compterDessines = (niveau: ElementLibre[]): number =>
+        niveau.reduce(
+          (total, e) => total + (e.type === "groupe" ? compterDessines(e.enfants) : 1),
+          0,
+        );
+      const dessines = compterDessines(contenu.elements);
+      if (dessines > 60)
+        ctx.addIssue({
+          code: "custom",
+          path: ["flouMouvement"],
+          message: `flou de mouvement de scène sur ${dessines} éléments, 60 au plus (plafond technique pour le téléphone) : pose le flou sur les seuls éléments rapides`,
+        });
+    }
   });
 export type ContenuSceneLibre = z.infer<typeof schemaContenuSceneLibre>;
 
