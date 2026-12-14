@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type CalqueSon, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Physique, type Plan, type PointMasque } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, FORMES_EXTRUDEES, POLICES_EXTRUSION, type CalqueSon, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type Extrusion, type FlouMouvement, type Fond3D, type FormeExtrudee, type ImageCleCamera, type MasqueLibre, type Particules, type Physique, type Plan, type PointMasque, type PoliceExtrusion } from "../../src/projet";
+import { EXTRUSION_DEFAUT, ombrageCouleur } from "../../src/extrusion";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { PHYSIQUE_CHUTE_DEFAUT, PHYSIQUE_RESSORT_DEFAUT } from "../../src/physique";
 import { Curseur } from "./Effets";
@@ -47,6 +48,10 @@ import { AudioPiloteSection } from "./AudioPilote";
 // image ou une vidéo, le sujet devient un élément vidéo ou image de la
 // scène, le détourage tourne dans le navigateur et le contour devient
 // son masque libre, animé pour une vidéo.
+// Étape 31 : texte 3D et formes extrudées. Boutons + Texte 3D et
+// + Forme 3D, puis section de l'élément choisi : forme, police,
+// épaisseur, profondeur, rotations, lumière, couleurs de la face et
+// des côtés, ombre au sol, le tout aux curseurs avec l'aperçu en direct.
 // Étape 29 : audio qui pilote l'animation, section AudioPiloteSection
 // de l'élément choisi. On choisit la source son et la propriété, on
 // lance l'analyse gratuite sur le téléphone, on règle force, lissage
@@ -64,6 +69,21 @@ const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   compteur: "Compteur",
   groupe: "Groupe",
   particules: "Particules",
+  "forme-extrudee": "Forme 3D",
+};
+
+const NOMS_FORMES_EXTRUDEES: Record<FormeExtrudee, string> = {
+  rectangle: "Rectangle",
+  cercle: "Cercle",
+  anneau: "Anneau",
+  etoile: "Étoile",
+  polygone: "Polygone",
+};
+
+const NOMS_POLICES: Record<PoliceExtrusion, string> = {
+  titre: "Titre, Anton",
+  texte: "Texte, Inter",
+  mono: "Mono, JetBrains",
 };
 
 const NOMS_EFFETS: Record<EffetParticules, string> = {
@@ -337,6 +357,65 @@ export const ReglagesSceneLibre: React.FC<{
       });
     });
     setChoisi(nouvelId);
+  };
+
+  // Étape 31 : ajoute un titre 3D, texte en couches avec épaisseur,
+  // prêt à régler dans la section extrusion ci-dessous.
+  const ajouterTexte3D = () => {
+    memoriser();
+    const nouvelId = `titre-3d-${Math.random().toString(36).slice(2, 8)}`;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      p.contenu.elements.push({
+        ...nouvelElementTexte(nouvelId, Math.max(0, ...p.contenu.elements.map((e) => e.ordre)) + 1),
+        texte: "TITRE 3D",
+        tailleTexte: 110,
+        extrusion: {
+          ...EXTRUSION_DEFAUT,
+          epaisseur: 48,
+          couleurFace: "#efeeea",
+          couleurCote: "#1f3fe0",
+          imagesCles: [],
+        },
+      });
+    });
+    setChoisi(nouvelId);
+  };
+
+  // Étape 31 : ajoute une forme extrudée, étoile par défaut.
+  const ajouterForme3D = () => {
+    memoriser();
+    const nouvelId = `forme-3d-${Math.random().toString(36).slice(2, 8)}`;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      p.contenu.elements.push({
+        ...nouvelElementTexte(nouvelId, Math.max(0, ...p.contenu.elements.map((e) => e.ordre)) + 1),
+        type: "forme-extrudee",
+        texte: "Forme 3D",
+        largeur: 36,
+        hauteur: 20,
+        couleur: "#e0a31f",
+        extrusion: {
+          ...EXTRUSION_DEFAUT,
+          epaisseur: 56,
+          couleurFace: "#e0a31f",
+          couleurCote: "#8a5a00",
+          imagesCles: [],
+        },
+      });
+    });
+    setChoisi(nouvelId);
+  };
+
+  // Réglages d'extrusion de l'élément choisi.
+  const changerExtrusion = (patch: Partial<Extrusion>) => {
+    if (!element) return;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element.id);
+      if (cible)
+        cible.extrusion = { ...EXTRUSION_DEFAUT, imagesCles: [], ...cible.extrusion, ...patch };
+    });
   };
 
   // Réglages de l'émetteur choisi, valeurs du préréglage comprises.
@@ -645,7 +724,7 @@ export const ReglagesSceneLibre: React.FC<{
   };
 
   const libelle = (e: ElementLibre) =>
-    `${NOMS_TYPES[e.type]}${e.texte ? ` : ${e.texte.slice(0, 18)}` : ""}`;
+    `${e.extrusion && e.type === "texte" ? "Texte 3D" : NOMS_TYPES[e.type]}${e.texte ? ` : ${e.texte.slice(0, 18)}` : ""}`;
 
   return (
     <>
@@ -814,6 +893,8 @@ export const ReglagesSceneLibre: React.FC<{
           </button>
         ))}
         <button onClick={ajouterTexte}>+ Texte</button>
+        <button onClick={ajouterTexte3D}>+ Texte 3D</button>
+        <button onClick={ajouterForme3D}>+ Forme 3D</button>
         <button onClick={ajouterParticules}>+ Particules</button>
       </div>
 
@@ -835,10 +916,10 @@ export const ReglagesSceneLibre: React.FC<{
             </p>
           ) : null}
 
-          {element.type === "texte" || element.type === "compteur" || element.type === "groupe" ? (
+          {element.type === "texte" || element.type === "compteur" || element.type === "groupe" || element.type === "forme-extrudee" ? (
             <>
               <label>
-                {element.type === "compteur" ? "Légende du compteur" : element.type === "groupe" ? "Nom du groupe" : "Texte"}
+                {element.type === "compteur" ? "Légende du compteur" : element.type === "groupe" ? "Nom du groupe" : element.type === "forme-extrudee" ? "Nom de la forme" : "Texte"}
               </label>
               <input
                 value={element.texte}
@@ -847,7 +928,7 @@ export const ReglagesSceneLibre: React.FC<{
                 onChange={(e) => changerElement({ texte: e.target.value })}
                 placeholder="Ton texte"
               />
-              {element.type !== "groupe" ? (
+              {element.type === "texte" || element.type === "compteur" ? (
                 <Curseur
                   libelle="Taille des lettres"
                   valeur={element.tailleTexte}
@@ -970,6 +1051,155 @@ export const ReglagesSceneLibre: React.FC<{
                   </>
                 );
               })()}
+            </>
+          ) : null}
+
+          {["texte", "compteur", "rectangle", "cercle", "forme-extrudee"].includes(element.type) ? (
+            <>
+              <label>Épaisseur 3D, extrusion</label>
+              {!element.extrusion && element.type !== "forme-extrudee" ? (
+                <>
+                  <div className="puces">
+                    <button
+                      onClick={() => {
+                        memoriser();
+                        changerExtrusion({ epaisseur: 48 });
+                      }}
+                    >
+                      Ajouter l'épaisseur 3D
+                    </button>
+                  </div>
+                  <p className="discret">
+                    Donne une épaisseur au texte ou à la forme, avec des côtés ombrés selon la lumière
+                    et une ombre au sol. L'IA peut animer l'épaisseur et les rotations avec des images
+                    clés.
+                  </p>
+                </>
+              ) : (
+                (() => {
+                  const ex: Extrusion = { ...EXTRUSION_DEFAUT, imagesCles: [], ...element.extrusion };
+                  const formeAffichee =
+                    element.type === "rectangle" ? "rectangle" : element.type === "cercle" ? "cercle" : ex.forme;
+                  return (
+                    <>
+                      {element.type === "forme-extrudee" ? (
+                        <div className="puces">
+                          {FORMES_EXTRUDEES.map((forme) => (
+                            <button
+                              key={forme}
+                              className={ex.forme === forme ? "actif" : ""}
+                              onClick={() => {
+                                memoriser();
+                                changerExtrusion({ forme });
+                              }}
+                            >
+                              {NOMS_FORMES_EXTRUDEES[forme]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {element.type === "texte" || element.type === "compteur" ? (
+                        <div className="puces">
+                          {POLICES_EXTRUSION.map((police) => (
+                            <button
+                              key={police}
+                              className={ex.police === police ? "actif" : ""}
+                              onClick={() => {
+                                memoriser();
+                                changerExtrusion({ police });
+                              }}
+                            >
+                              {NOMS_POLICES[police]}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      <Curseur libelle="Épaisseur" valeur={ex.epaisseur} min={0} max={160} pas={2} memoriser={memoriser} changer={(v) => changerExtrusion({ epaisseur: v })} />
+                      <Curseur libelle="Profondeur, recul vers avance" valeur={ex.profondeur} min={-60} max={60} pas={2} memoriser={memoriser} changer={(v) => changerExtrusion({ profondeur: v })} />
+                      <Curseur libelle="Rotation gauche droite (°)" valeur={ex.rotationY} min={-80} max={80} pas={1} memoriser={memoriser} changer={(v) => changerExtrusion({ rotationY: v })} />
+                      <Curseur libelle="Bascule haut bas (°)" valeur={ex.rotationX} min={-80} max={80} pas={1} memoriser={memoriser} changer={(v) => changerExtrusion({ rotationX: v })} />
+                      <Curseur libelle="Lumière, direction (°)" valeur={ex.lumiereAngle} min={-180} max={180} pas={5} memoriser={memoriser} changer={(v) => changerExtrusion({ lumiereAngle: v })} />
+                      <Curseur libelle="Lumière, force de l'ombrage" valeur={ex.lumiereIntensite} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerExtrusion({ lumiereIntensite: v })} />
+                      {formeAffichee === "etoile" || formeAffichee === "polygone" ? (
+                        <Curseur libelle={formeAffichee === "etoile" ? "Pointes de l'étoile" : "Côtés du polygone"} valeur={ex.branches} min={3} max={12} pas={1} memoriser={memoriser} changer={(v) => changerExtrusion({ branches: Math.round(v) })} />
+                      ) : null}
+                      {formeAffichee === "anneau" || formeAffichee === "etoile" ? (
+                        <Curseur libelle={formeAffichee === "anneau" ? "Trou de l'anneau" : "Creux de l'étoile"} valeur={ex.rayonInterieur} min={0.15} max={0.9} pas={0.05} memoriser={memoriser} changer={(v) => changerExtrusion({ rayonInterieur: Math.round(v * 100) / 100 })} />
+                      ) : null}
+                      <Curseur libelle="Biseau, liseré de lumière" valeur={ex.biseau} min={0} max={24} pas={1} memoriser={memoriser} changer={(v) => changerExtrusion({ biseau: v })} />
+                      <label className="choix-couleur">
+                        Couleur de la face
+                        <input
+                          type="color"
+                          value={ex.couleurFace ?? element.couleur}
+                          onFocus={memoriser}
+                          onChange={(e) => changerExtrusion({ couleurFace: e.target.value })}
+                        />
+                      </label>
+                      <label className="choix-couleur">
+                        Couleur des côtés
+                        <input
+                          type="color"
+                          value={ex.couleurCote ?? ombrageCouleur(ex.couleurFace ?? element.couleur, 0.55)}
+                          onFocus={memoriser}
+                          onChange={(e) => changerExtrusion({ couleurCote: e.target.value })}
+                        />
+                      </label>
+                      <Curseur
+                        libelle="Ombre au sol, opacité"
+                        valeur={ex.ombre?.opacite ?? 0.38}
+                        min={0}
+                        max={1}
+                        pas={0.05}
+                        memoriser={memoriser}
+                        changer={(v) =>
+                          changerExtrusion({
+                            ombre: { couleur: "#000000", decalageX: 0, decalageY: 22, flou: 16, ...ex.ombre, opacite: v },
+                          })
+                        }
+                      />
+                      <Curseur
+                        libelle="Ombre au sol, descente"
+                        valeur={ex.ombre?.decalageY ?? 22}
+                        min={-40}
+                        max={90}
+                        pas={2}
+                        memoriser={memoriser}
+                        changer={(v) =>
+                          changerExtrusion({
+                            ombre: { couleur: "#000000", decalageX: 0, decalageY: 22, flou: 16, opacite: 0.38, ...ex.ombre, decalageY: v },
+                          })
+                        }
+                      />
+                      {ex.imagesCles.length ? (
+                        <p className="discret">
+                          Cette extrusion est animée par {ex.imagesCles.length} image(s) clé(s) posée(s)
+                          par l'IA : tes curseurs règlent les valeurs de base, l'animation passe par-dessus
+                          pendant le plan.
+                        </p>
+                      ) : null}
+                      <p className="discret">
+                        Rotation gauche droite négative montre le côté droit, bascule négative montre le
+                        côté bas. À 0 et 0, face de front, épaisseur cachée. La position se règle avec
+                        Position horizontale et verticale ci-dessus.
+                      </p>
+                      {element.type !== "forme-extrudee" ? (
+                        <div className="puces">
+                          <button
+                            className="danger"
+                            onClick={() => {
+                              memoriser();
+                              changerElement({ extrusion: undefined });
+                            }}
+                          >
+                            Retirer l'épaisseur 3D
+                          </button>
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()
+              )}
             </>
           ) : null}
 

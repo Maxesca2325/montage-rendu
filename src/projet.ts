@@ -130,7 +130,7 @@ export const schemaImageCle = z.object({
 // % du cadre. Pour une ligne ou une flèche, x et y sont le départ, x2 et y2
 // l'arrivée. Chaque élément a ses propres images clés : leurs x et y sont des
 // décalages en % ajoutés à la position de l'élément.
-export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "video", "trace", "compteur", "groupe", "particules"] as const;
+export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "video", "trace", "compteur", "groupe", "particules", "forme-extrudee"] as const;
 export type TypeElementLibre = (typeof TYPES_ELEMENT_LIBRE)[number];
 
 
@@ -309,6 +309,96 @@ export const schemaDeformation = z.object({
   imagesCles: z.array(schemaImageCleDeformation).max(50).default([]),
 });
 export type Deformation = z.infer<typeof schemaDeformation>;
+
+// Étape 31 : texte 3D et formes extrudées dans la scène libre.
+//
+// Le champ extrusion donne une épaisseur à un texte, un compteur, un
+// rectangle, un cercle ou une forme-extrudee. Le dessin est calculé en
+// SVG par src/extrusion.ts, sans WebGL : la face avant, les côtés entre
+// la face avant et la face arrière décalée, et l'ombre portée au sol.
+// Même calcul dans l'aperçu du téléphone, dans render_frame et dans
+// l'export, donc même image partout, et rien de lourd à charger.
+// Limite honnête : les lettres ne sont pas de vraies lettres extrudées
+// en géométrie 3D, ce sont des couches de texte décalées le long de la
+// profondeur, propres et lisibles, avec la couleur des côtés qui
+// s'assombrit vers l'arrière. Les formes, elles, sont de vraies
+// extrusions : chaque côté est un polygone calculé, ombré selon la
+// lumière. Pour un vrai modèle 3D qui tourne, le plan 3D de l'étape 13
+// reste là.
+//
+// Réglages, en px sur un cadre de 1080 de large sauf mention contraire :
+// - forme : rectangle, cercle, anneau, etoile ou polygone, pour le type
+//   forme-extrudee. Un rectangle ou un cercle extrudé garde sa forme.
+// - police : titre (Anton), texte (Inter) ou mono (JetBrains Mono), les
+//   trois polices déjà chargées par le rendu. Texte et compteur seulement.
+// - epaisseur : longueur de l'extrusion, de 0 à 160. 0 : face plate.
+// - profondeur : avance ou recul de l'élément, de -60 à 60. Positif, il
+//   paraît plus proche, un peu plus grand, ombre plus loin. Négatif, il
+//   recule. La position dans la scène reste x et y de l'élément.
+// - couleurFace : couleur de la face avant. Absente : couleur de
+//   l'élément. couleurCote : couleur des côtés. Absente : face
+//   assombrie. couleurArriere : face arrière, visible sur les bords.
+// - lumiereAngle : d'où vient la lumière, en degrés, 0 par la droite,
+//   -90 par le haut. lumiereIntensite : force de l'ombrage des côtés,
+//   de 0 (côtés plats) à 1 (côtés très contrastés).
+// - ombre : ombre portée au sol, mêmes réglages que l'ombre d'élément.
+//   Absente : ombre douce par défaut. Pour couper l'ombre, opacite 0.
+// - rotationX et rotationY : bascule et tournoiement, en degrés, de -80
+//   à 80. La face se resserre en cosinus et le vecteur de profondeur
+//   suit : rotationY négative pousse l'arrière vers la droite et montre
+//   le côté droit, positive montre le gauche, rotationX négative pousse
+//   l'arrière vers le bas et montre le côté bas, positive le dessus.
+//   À 0 et 0, face de front,
+//   épaisseur cachée derrière, comme un vrai objet vu de face.
+// - branches : pointes de l'étoile ou côtés du polygone, de 3 à 12.
+// - rayonInterieur : trou de l'anneau ou creux de l'étoile, en part du
+//   rayon extérieur, de 0,15 à 0,9.
+// - biseau : liseré de lumière sur le bord de la face avant, en px,
+//   de 0 à 24. 0 : bord net sans liseré.
+// - imagesCles : anime epaisseur, profondeur, rotationX, rotationY et
+//   lumiereAngle. Un champ absent dans une image vaut la valeur de base,
+//   on peut donc animer la seule rotation. La position, la taille, la
+//   rotation plate et l'opacité restent dans imagesCles de l'élément.
+// Plafond technique pour le téléphone : 40 éléments extrudés par scène,
+// contrôlé dans erreursSceneLibre. Un texte extrudé dessine au plus 28
+// couches, une forme au plus 48 côtés.
+export const FORMES_EXTRUDEES = ["rectangle", "cercle", "anneau", "etoile", "polygone"] as const;
+export type FormeExtrudee = (typeof FORMES_EXTRUDEES)[number];
+
+export const POLICES_EXTRUSION = ["titre", "texte", "mono"] as const;
+export type PoliceExtrusion = (typeof POLICES_EXTRUSION)[number];
+
+export const schemaImageCleExtrusion = z.object({
+  t: z.number().min(0).max(60 * 60),
+  epaisseur: z.number().min(0).max(160).optional(),
+  profondeur: z.number().min(-60).max(60).optional(),
+  rotationX: z.number().min(-80).max(80).optional(),
+  rotationY: z.number().min(-80).max(80).optional(),
+  lumiereAngle: z.number().min(-180).max(180).optional(),
+  // Courbe utilisée pour arriver à cette image clé.
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+export type ImageCleExtrusion = z.infer<typeof schemaImageCleExtrusion>;
+
+export const schemaExtrusion = z.object({
+  forme: z.enum(FORMES_EXTRUDEES).default("etoile"),
+  police: z.enum(POLICES_EXTRUSION).default("titre"),
+  epaisseur: z.number().min(0).max(160).default(28),
+  profondeur: z.number().min(-60).max(60).default(0),
+  couleurFace: couleurHex.optional(),
+  couleurCote: couleurHex.optional(),
+  couleurArriere: couleurHex.optional(),
+  lumiereAngle: z.number().min(-180).max(180).default(-50),
+  lumiereIntensite: z.number().min(0).max(1).default(0.65),
+  ombre: schemaOmbre.optional(),
+  rotationX: z.number().min(-80).max(80).default(-12),
+  rotationY: z.number().min(-80).max(80).default(-18),
+  branches: z.number().int().min(3).max(12).default(5),
+  rayonInterieur: z.number().min(0.15).max(0.9).default(0.5),
+  biseau: z.number().min(0).max(24).default(3),
+  imagesCles: z.array(schemaImageCleExtrusion).max(50).default([]),
+});
+export type Extrusion = z.infer<typeof schemaExtrusion>;
 
 
 // Étape 24 : étalonnage simple, au niveau de la scène libre ou d'un
@@ -919,6 +1009,10 @@ export const schemaElementLibre = z.object({
   // Étape 29 : le niveau sonore d'une piste audio pilote cet élément.
   // Absent : rien ne change.
   audioPilote: schemaAudioPilote.optional(),
+  // Étape 31 : épaisseur 3D pour texte, compteur, rectangle, cercle et
+  // forme-extrudee. Absent sur une forme-extrudee : extrusion par défaut.
+  // Absent sur les autres types : dessin plat, comme avant.
+  extrusion: schemaExtrusion.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -958,6 +1052,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   let totalPhysiques = 0;
   // Étape 29 : plafond technique d'éléments pilotés par l'audio.
   let totalPilotesAudio = 0;
+  // Étape 31 : plafond technique d'éléments extrudés dans la scène.
+  let totalExtrusions = 0;
   // Étape 29 : ids suivis comme parent par un autre élément, pour refuser
   // echelleY sur un parent, dont la hauteur étirée ne suivrait pas les
   // enfants posés autour de lui.
@@ -1020,8 +1116,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         erreurs.push(`${e.id} : seuls les groupes contiennent des enfants`);
       // Étape 23 : la déformation vaut pour les éléments en boîte. Sur un
       // groupe, déforme ses enfants ou déplace le groupe d'un bloc.
-      if (e.deformation && !["texte", "compteur", "image", "video", "rectangle", "cercle"].includes(e.type))
-        erreurs.push(`${e.id} : déformation seulement pour texte, compteur, image, vidéo, rectangle et cercle, pas pour ${e.type}`);
+      if (e.deformation && !["texte", "compteur", "image", "video", "rectangle", "cercle", "forme-extrudee"].includes(e.type))
+        erreurs.push(`${e.id} : déformation seulement pour texte, compteur, image, vidéo, rectangle, cercle et forme extrudée, pas pour ${e.type}`);
       if (
         e.deformation &&
         e.type !== "texte" &&
@@ -1108,6 +1204,30 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         if (e.detourage.mode === "masque-anime" && e.detourage.etat === "prete" && !(e.masqueLibre?.imagesCles.length))
           erreurs.push(`${e.id} : masque animé prêt sans image clé de contour, anime masqueLibre.imagesCles`);
       }
+      // Étape 31 : extrusion réservée aux éléments en boîte qui ont une
+      // face, et pas de courbure en arc par-dessus les couches du texte.
+      if (e.extrusion || e.type === "forme-extrudee") {
+        totalExtrusions++;
+        if (!["texte", "compteur", "rectangle", "cercle", "forme-extrudee"].includes(e.type))
+          erreurs.push(
+            `${e.id} : extrusion seulement pour texte, compteur, rectangle, cercle et forme extrudée, pas pour ${e.type}`,
+          );
+        if (
+          e.deformation &&
+          (e.deformation.courbure !== 0 || e.deformation.imagesCles.some((cle) => cle.courbure !== 0))
+        )
+          erreurs.push(
+            `${e.id} : courbure en arc et extrusion ensemble refusées, choisis l'une des deux`,
+          );
+        if (e.revelation)
+          erreurs.push(
+            `${e.id} : révélation par bord et extrusion ensemble refusées, anime plutôt l'opacité ou l'épaisseur`,
+          );
+        if ((e.type === "texte" || e.type === "compteur") && e.texte.split("\n").length > 4)
+          erreurs.push(
+            `${e.id} : texte extrudé sur 4 lignes au plus, un titre court se lit mieux en 3D`,
+          );
+      }
       if (e.physique) {
         totalPhysiques++;
         if (e.suivi)
@@ -1135,7 +1255,7 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
           !["texte", "compteur", "image", "video", "rectangle", "cercle"].includes(e.type)
         )
           erreurs.push(
-            `${e.id} : audio sur la hauteur seulement pour texte, compteur, image, vidéo, rectangle et cercle, pas pour ${e.type}, choisis echelle pour un groupe`,
+            `${e.id} : audio sur la hauteur seulement pour texte, compteur, image, vidéo, rectangle, cercle et forme extrudée, pas pour ${e.type}, choisis echelle pour un groupe`,
           );
         if (pilote.propriete === "echelleY" && parentsSuivis.has(e.id))
           erreurs.push(
@@ -1174,6 +1294,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
     erreurs.push(`trop d'éléments avec physique : ${totalPhysiques} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
   if (totalPilotesAudio > 60)
     erreurs.push(`trop d'éléments pilotés par l'audio : ${totalPilotesAudio} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
+  if (totalExtrusions > 40)
+    erreurs.push(`trop d'éléments extrudés : ${totalExtrusions} dans la scène, 40 au plus (plafond technique pour le téléphone)`);
   if (totalDetourages > 4)
     erreurs.push(`trop de sujets détourés : ${totalDetourages} dans la scène, 4 au plus (plafond technique pour le téléphone)`);
   if (totalParticules > 600)

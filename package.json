@@ -21,7 +21,8 @@
     "test:rotoscopie": "node scripts/test-rotoscopie.mjs",
     "test:physique": "node scripts/test-physique.mjs",
     "test:audio-pilote": "node scripts/test-audio-pilote.mjs",
-    "test:transitions-libres": "node scripts/test-transitions-libres.mjs"
+    "test:transitions-libres": "node scripts/test-transitions-libres.mjs",
+    "test:extrusion": "node scripts/test-extrusion.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

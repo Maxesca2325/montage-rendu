@@ -47,7 +47,7 @@ const BORNES_FORCE: Record<ProprieteAudio, { min: number; max: number; pas: numb
 // Hauteur seule : éléments en boîte, comme la déformation. Un groupe
 // pulse en taille, ses enfants bougent d'un bloc.
 const hauteurPossible = (element: ElementLibre) =>
-  ["texte", "compteur", "image", "video", "rectangle", "cercle"].includes(element.type);
+  ["texte", "compteur", "image", "video", "rectangle", "cercle", "forme-extrudee"].includes(element.type);
 
 const trouver = (niveau: ElementLibre[], id: string): ElementLibre | undefined => {
   for (const e of niveau) {

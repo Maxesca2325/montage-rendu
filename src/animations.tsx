@@ -16,8 +16,8 @@ import type { Couleurs, NomAnimation } from "./projet";
 // Chaque animation a des réglages (textes, chiffres) avec des valeurs par défaut,
 // pour que l'éditeur et ton IA puissent les remplir sans toucher au code.
 
-const { fontFamily: TITRE } = loadAnton();
-const { fontFamily: MONO } = loadMono();
+export const { fontFamily: TITRE } = loadAnton();
+export const { fontFamily: MONO } = loadMono();
 export const { fontFamily: TEXTE } = loadInter();
 
 const ENCRE = "#121212";

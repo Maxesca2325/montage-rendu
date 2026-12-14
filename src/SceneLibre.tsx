@@ -1,8 +1,9 @@
 import React from "react";
 import { AbsoluteFill, Img, OffthreadVideo, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
-import { TEXTE } from "./animations";
-import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCssUrl, particulesA, progression, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursEtalonnage, vignettageCss, type ElementAplati } from "./sceneLibreLogique";
+import { MONO, TEXTE, TITRE } from "./animations";
+import { couchesTexteExtrude, dessinFormeExtrudee, echelleProfondeur, estExtrude, ombrageCouleur, resserrementFace, valeursExtrusion, vecteurProfondeur, type Point } from "./extrusion";
+import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCssUrl, matriceDeformation, particulesA, progression, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursEtalonnage, vignettageCss, type ElementAplati } from "./sceneLibreLogique";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
@@ -19,6 +20,12 @@ import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnage
 // par src/audioPilote.ts, donc même pulse dans l'aperçu et l'export.
 // Étape 25 : les expressions simples sont calculées dans aplatirElements
 // et texteCompteur, partagés avec l'aperçu serveur, donc même image.
+// Étape 31 : texte 3D et formes extrudées. Le dessin vient de
+// src/extrusion.ts, calcul pur en SVG sans WebGL : face avant, côtés
+// ombrés selon la lumière, face arrière et ombre au sol pour les
+// formes, couches décalées pour le texte. Même calcul dans l'aperçu
+// serveur, donc même image partout, et le code 3D de l'étape 13 ne se
+// charge pas pour une scène libre.
 // Étape 24 : étalonnage et flou de mouvement sont des filtres SVG définis
 // une fois par scène, posés ici en CSS url, dans cet ordre : couleur,
 // puis flou directionnel, puis lueur et ombre portée de l'étape 22.
@@ -135,6 +142,130 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string;
     ...commun, left: cx, top: cy, width: largeur, height: hauteur,
     clipPath: element.revelation ? clipRevelation(element.revelation.direction, progression(t, element.revelation)) : undefined,
   };
+
+  // Étape 31 : élément extrudé, forme ou texte. Un seul SVG plein
+  // cadre, comme les particules, transformé au centre de l'élément.
+  if (estExtrude(element)) {
+    const valeurs = valeursExtrusion(element.extrusion, t);
+    const matrice = matriceDeformation(plat.deformation);
+    const trans = `translate(${cx} ${cy}) rotate(${plat.rotation}) scale(${plat.echelle * echelleProfondeur(valeurs)}) matrix(${matrice.map((v) => v.toFixed(4)).join(" ")} 0 0)`;
+    const idOmbre = idFiltre(prefixe, plat, "ombre-extrusion");
+    const sigma = (valeurs.ombre.flou * k) / 2;
+    const defsOmbre = valeurs.ombre.opacite > 0 && sigma > 0 ? (
+      <defs>
+        <filter id={idOmbre} x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation={sigma} />
+        </filter>
+      </defs>
+    ) : null;
+    const chemin = (tours: Point[][]) =>
+      tours
+        .map((tour) => tour.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(" ") + " Z")
+        .join(" ");
+    const styleSvg: React.CSSProperties = {
+      position: "absolute",
+      inset: 0,
+      opacity: plat.opacite,
+      filter: filtreElement(prefixe, plat, k),
+    };
+    if (element.type === "texte" || element.type === "compteur") {
+      const affiche = element.type === "compteur" && element.compteur
+        ? texteCompteur(element.compteur, t, { expressions: element.expressions, dureePlan })
+        : element.texteMode === "aucun"
+          ? element.texte
+          : element.texteMode === "mot"
+            ? element.texte.split(/\s+/).slice(0, unitesVisibles(element.texte, "mot", element.texteDebut, element.textePas, t)).join(" ")
+            : [...element.texte].slice(0, unitesVisibles(element.texte, "lettre", element.texteDebut, element.textePas, t)).join("");
+      const lignes = affiche.split("\n");
+      const taille = element.tailleTexte * k;
+      const police = valeurs.police === "titre" ? TITRE : valeurs.police === "mono" ? MONO : TEXTE;
+      const poids = valeurs.police === "titre" ? 400 : valeurs.police === "mono" ? 700 : element.gras ? 800 : 400;
+      const resserrement = resserrementFace(valeurs);
+      const vecteur = vecteurProfondeur(valeurs, k);
+      const couches = couchesTexteExtrude(element, valeurs, k);
+      const texteCouche = (decalage: Point, couleur: string, opacite = 1) =>
+        lignes.map((ligne, i) => (
+          <text
+            key={`${decalage.x}-${decalage.y}-${i}`}
+            x={decalage.x}
+            y={decalage.y + (i - (lignes.length - 1) / 2) * taille * 1.12}
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontFamily={police}
+            fontSize={taille}
+            fontWeight={poids}
+            fill={couleur}
+            opacity={opacite}
+          >
+            {ligne}
+          </text>
+        ));
+      const face = couches[couches.length - 1];
+      return (
+        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={styleSvg}>
+          {defsOmbre}
+          <g transform={trans}>
+            <g transform={`scale(${resserrement.x} ${resserrement.y})`}>
+              {valeurs.ombre.opacite > 0 ? (
+                <g filter={sigma > 0 ? `url(#${idOmbre})` : undefined}>
+                  {texteCouche(
+                    {
+                      x: vecteur.x + valeurs.ombre.decalageX * k,
+                      y: vecteur.y + valeurs.ombre.decalageY * k,
+                    },
+                    valeurs.ombre.couleur,
+                    valeurs.ombre.opacite,
+                  )}
+                </g>
+              ) : null}
+              {couches.slice(0, -1).map((couche) => texteCouche(couche.decalage, couche.couleur))}
+              {valeurs.biseau > 0 ? (
+                texteCouche(
+                  { x: -valeurs.biseau * 0.35 * k, y: -valeurs.biseau * 0.35 * k },
+                  ombrageCouleur(face.couleur, 1.25),
+                )
+              ) : null}
+              {texteCouche(face.decalage, face.couleur)}
+            </g>
+          </g>
+        </svg>
+      );
+    }
+    const dessin = dessinFormeExtrudee(element, valeurs, largeur, hauteur, k);
+    return (
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={styleSvg}>
+        {defsOmbre}
+        <g transform={trans}>
+          {valeurs.ombre.opacite > 0 ? (
+            <path
+              d={chemin(dessin.ombrePoints)}
+              fillRule="evenodd"
+              fill={valeurs.ombre.couleur}
+              opacity={valeurs.ombre.opacite}
+              filter={sigma > 0 ? `url(#${idOmbre})` : undefined}
+            />
+          ) : null}
+          <path d={chemin(dessin.arriere)} fillRule="evenodd" fill={dessin.couleurArriere} />
+          {dessin.cotes.map((cote, i) => (
+            <polygon
+              key={i}
+              points={cote.points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}
+              fill={cote.couleur}
+            />
+          ))}
+          <path d={chemin(dessin.face)} fillRule="evenodd" fill={dessin.couleurFace} />
+          {dessin.biseau ? (
+            <path
+              d={chemin(dessin.biseau)}
+              fill="none"
+              stroke={dessin.couleurBiseau}
+              strokeWidth={Math.max(1, valeurs.biseau * k)}
+            />
+          ) : null}
+        </g>
+      </svg>
+    );
+  }
 
   if (element.type === "rectangle") {
     return <div style={{ ...boite, background: element.couleur, borderRadius: element.rayon * k }} />;

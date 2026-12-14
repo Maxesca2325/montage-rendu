@@ -1,0 +1,247 @@
+{
+  "calques": [],
+  "couleurs": {
+    "accent": "#1f3fe0",
+    "clair": "#efeeea",
+    "sombre": "#0b0d12"
+  },
+  "format": "9:16",
+  "pack": "decryptage",
+  "plans": [
+    {
+      "contenu": {
+        "elements": [
+          {
+            "couleur": "#efeeea",
+            "extrusion": {
+              "biseau": 3,
+              "couleurCote": "#1f3fe0",
+              "couleurFace": "#efeeea",
+              "epaisseur": 64,
+              "imagesCles": [
+                {
+                  "t": 0,
+                  "rotationY": 52,
+                  "rotationX": -26,
+                  "epaisseur": 24
+                },
+                {
+                  "t": 1.4,
+                  "rotationY": -32,
+                  "rotationX": -8,
+                  "epaisseur": 72,
+                  "courbe": "entree"
+                },
+                {
+                  "t": 2.6,
+                  "rotationY": -20,
+                  "rotationX": -14,
+                  "epaisseur": 60,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 5,
+                  "rotationY": -26,
+                  "rotationX": -14,
+                  "epaisseur": 64,
+                  "courbe": "standard"
+                }
+              ],
+              "lumiereAngle": -55,
+              "lumiereIntensite": 0.7,
+              "ombre": {
+                "couleur": "#000000",
+                "decalageX": 6,
+                "decalageY": 30,
+                "flou": 22,
+                "opacite": 0.5
+              },
+              "police": "titre",
+              "profondeur": 8,
+              "rotationX": -14,
+              "rotationY": -26
+            },
+            "hauteur": 26,
+            "id": "titre-3d",
+            "imagesCles": [
+              {
+                "echelle": 0.82,
+                "opacite": 0,
+                "t": 0,
+                "y": -5
+              },
+              {
+                "courbe": "entree",
+                "echelle": 1,
+                "opacite": 1,
+                "t": 0.5,
+                "y": 0
+              },
+              {
+                "echelle": 1,
+                "opacite": 1,
+                "t": 5,
+                "y": 0
+              }
+            ],
+            "largeur": 92,
+            "ordre": 3,
+            "tailleTexte": 128,
+            "texte": "STUDIO\nMONTAGE",
+            "type": "texte",
+            "x": 50,
+            "y": 30
+          },
+          {
+            "couleur": "#e0a31f",
+            "extrusion": {
+              "biseau": 4,
+              "branches": 5,
+              "couleurCote": "#8a5a00",
+              "couleurFace": "#e0a31f",
+              "epaisseur": 84,
+              "forme": "etoile",
+              "imagesCles": [
+                {
+                  "t": 0.4,
+                  "rotationY": -48
+                },
+                {
+                  "t": 2.8,
+                  "rotationY": 30,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 5,
+                  "rotationY": -18,
+                  "courbe": "standard"
+                }
+              ],
+              "lumiereAngle": -60,
+              "lumiereIntensite": 0.75,
+              "rayonInterieur": 0.48,
+              "rotationX": -18,
+              "rotationY": -34
+            },
+            "hauteur": 20,
+            "id": "etoile",
+            "imagesCles": [
+              {
+                "echelle": 0.6,
+                "opacite": 0,
+                "rotation": -18,
+                "t": 0,
+                "y": 8
+              },
+              {
+                "courbe": "entree",
+                "echelle": 1,
+                "opacite": 1,
+                "rotation": 6,
+                "t": 1,
+                "y": 0
+              },
+              {
+                "echelle": 1,
+                "opacite": 1,
+                "rotation": 10,
+                "t": 5,
+                "y": 0
+              }
+            ],
+            "largeur": 36,
+            "ordre": 2,
+            "texte": "Étoile extrudée",
+            "type": "forme-extrudee",
+            "x": 27,
+            "y": 66
+          },
+          {
+            "couleur": "#d64545",
+            "extrusion": {
+              "biseau": 3,
+              "couleurCote": "#6e1d1d",
+              "couleurFace": "#d64545",
+              "epaisseur": 76,
+              "forme": "anneau",
+              "lumiereAngle": -45,
+              "lumiereIntensite": 0.8,
+              "rayonInterieur": 0.55,
+              "rotationX": -22,
+              "rotationY": 32
+            },
+            "hauteur": 19,
+            "id": "anneau",
+            "imagesCles": [
+              {
+                "echelle": 0.6,
+                "opacite": 0,
+                "t": 0,
+                "y": 8
+              },
+              {
+                "courbe": "entree",
+                "echelle": 1,
+                "opacite": 1,
+                "t": 1.2,
+                "y": 0
+              },
+              {
+                "echelle": 1,
+                "opacite": 1,
+                "t": 5,
+                "y": 0
+              }
+            ],
+            "largeur": 34,
+            "ordre": 2,
+            "texte": "Anneau extrudé",
+            "type": "forme-extrudee",
+            "x": 73,
+            "y": 66
+          },
+          {
+            "couleur": "#efeeea",
+            "hauteur": 1,
+            "id": "sol",
+            "largeur": 92,
+            "ordre": 1,
+            "rayon": 6,
+            "type": "rectangle",
+            "x": 50,
+            "y": 82
+          },
+          {
+            "couleur": "#efeeea",
+            "hauteur": 8,
+            "id": "legende",
+            "imagesCles": [
+              {
+                "opacite": 0,
+                "t": 0
+              },
+              {
+                "courbe": "entree",
+                "opacite": 1,
+                "t": 1.6
+              }
+            ],
+            "largeur": 92,
+            "ordre": 3,
+            "tailleTexte": 44,
+            "texte": "Texte 3D et formes extrudées",
+            "type": "texte",
+            "x": 50,
+            "y": 89
+          }
+        ],
+        "fond": "sombre",
+        "type": "scene-libre"
+      },
+      "duree": 5,
+      "id": "libre-extrusion"
+    }
+  ],
+  "titre": "Exemple texte 3D et formes extrudées",
+  "version": 1
+}

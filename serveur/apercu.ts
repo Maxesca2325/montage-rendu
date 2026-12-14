@@ -7,6 +7,7 @@ import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
 import { COURBES_LIBRES, clipRevelation, courbureUnite, deformationActive, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, grainA, longueurTrace, matriceDeformation, opaciteVignettage, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles, valeursEtalonnage } from "../src/sceneLibreLogique";
 import { chevauchementTransition, pointsMasqueTransition, valeursTransitionLibre } from "../src/transitionLibre";
+import { couchesTexteExtrude, dessinFormeExtrudee, echelleProfondeur, estExtrude, ombrageCouleur, resserrementFace, valeursExtrusion, vecteurProfondeur, type Point } from "../src/extrusion";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -122,6 +123,109 @@ function resumePlan(plan: Plan): { titre: string; lignes: string[]; fond: string
     fond: "#1b2230",
     texte: "#efeeea",
   };
+}
+
+// Étape 31 : dessin SVG d'un élément extrudé, mêmes points et mêmes
+// couleurs que le rendu Remotion, calculés par src/extrusion.ts. La
+// police de l'aperçu reste Liberation Sans, comme les autres textes :
+// la géométrie, les couches et les ombres sont exactes, la forme des
+// lettres est approchée. idOmbre doit être unique dans l'image.
+function svgExtrusion(
+  plat: ReturnType<typeof sceneAplatie>[number],
+  t: number,
+  w: number,
+  h: number,
+  texteAffiche: string,
+  idOmbre: string,
+): string {
+  const e = plat.element;
+  const k = w / 1080;
+  const cxE = (plat.x / 100) * w;
+  const cyE = (plat.y / 100) * h;
+  const valeurs = valeursExtrusion(e.extrusion, t);
+  const matrice = matriceDeformation(plat.deformation);
+  const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${plat.rotation}) scale(${(plat.echelle * echelleProfondeur(valeurs)).toFixed(4)}) matrix(${matrice.map((v) => v.toFixed(4)).join(" ")} 0 0)`;
+  const sigma = (valeurs.ombre.flou * k) / 2;
+  const defs =
+    valeurs.ombre.opacite > 0 && sigma > 0
+      ? `<defs><filter id="${idOmbre}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${sigma.toFixed(2)}"/></filter></defs>`
+      : "";
+  const filtreOmbre = sigma > 0 ? ` filter="url(#${idOmbre})"` : "";
+  const chemin = (tours: Point[][]) =>
+    tours
+      .map(
+        (tour) =>
+          tour
+            .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+            .join(" ") + " Z",
+      )
+      .join(" ");
+  let inner = "";
+  if (e.type === "texte" || e.type === "compteur") {
+    const lignes = texteAffiche.split("\n");
+    const taille = e.tailleTexte * k;
+    const poids = valeurs.police === "texte" && !e.gras ? 400 : 800;
+    const resserrement = resserrementFace(valeurs);
+    const vecteur = vecteurProfondeur(valeurs, k);
+    const couches = couchesTexteExtrude(e, valeurs, k);
+    const texteCouche = (decalage: Point, couleur: string, opacite = 1) =>
+      lignes
+        .map(
+          (ligne, i) =>
+            `<text x="${decalage.x.toFixed(1)}" y="${(decalage.y + (i - (lignes.length - 1) / 2) * taille * 1.12).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${taille.toFixed(1)}" font-weight="${poids}" fill="${esc(couleur)}" opacity="${opacite}">${esc(ligne)}</text>`,
+        )
+        .join("");
+    const face = couches[couches.length - 1];
+    inner =
+      `<g transform="scale(${resserrement.x.toFixed(4)} ${resserrement.y.toFixed(4)})">` +
+      (valeurs.ombre.opacite > 0
+        ? `<g${filtreOmbre}>${texteCouche(
+            {
+              x: vecteur.x + valeurs.ombre.decalageX * k,
+              y: vecteur.y + valeurs.ombre.decalageY * k,
+            },
+            valeurs.ombre.couleur,
+            valeurs.ombre.opacite,
+          )}</g>`
+        : "") +
+      couches
+        .slice(0, -1)
+        .map((couche) => texteCouche(couche.decalage, couche.couleur))
+        .join("") +
+      (valeurs.biseau > 0
+        ? texteCouche(
+            { x: -valeurs.biseau * 0.35 * k, y: -valeurs.biseau * 0.35 * k },
+            ombrageCouleur(face.couleur, 1.25),
+          )
+        : "") +
+      texteCouche(face.decalage, face.couleur) +
+      `</g>`;
+  } else {
+    const dessin = dessinFormeExtrudee(
+      e,
+      valeurs,
+      (e.largeur / 100) * w,
+      (e.hauteur / 100) * h,
+      k,
+    );
+    inner =
+      (valeurs.ombre.opacite > 0
+        ? `<path d="${chemin(dessin.ombrePoints)}" fill-rule="evenodd" fill="${esc(valeurs.ombre.couleur)}" opacity="${valeurs.ombre.opacite}"${filtreOmbre}/>`
+        : "") +
+      `<path d="${chemin(dessin.arriere)}" fill-rule="evenodd" fill="${esc(dessin.couleurArriere)}"/>` +
+      dessin.cotes
+        .map(
+          (cote) =>
+            `<polygon points="${cote.points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="${esc(cote.couleur)}"/>`,
+        )
+        .join("") +
+      `<path d="${chemin(dessin.face)}" fill-rule="evenodd" fill="${esc(dessin.couleurFace)}"/>` +
+      (dessin.biseau
+        ? `<path d="${chemin(dessin.biseau)}" fill="none" stroke="${esc(dessin.couleurBiseau)}" stroke-width="${Math.max(1, valeurs.biseau * k).toFixed(1)}"/>`
+        : "");
+  }
+  void h;
+  return `${defs}<g opacity="${plat.opacite.toFixed(2)}" transform="${trans}">${inner}</g>`;
 }
 
 export async function rendreApercuPng(
@@ -252,6 +356,7 @@ export async function rendreApercuPng(
     // Étape 22 : filtres de lueur et d'ombre portée, mêmes réglages que
     // le rendu Remotion, posés en feDropShadow SVG.
     const filtres: string[] = [];
+    let compteurOmbresExtrusion = 0;
     const dessiner = (plat: ReturnType<typeof sceneAplatie>[number]): string => {
       const e = plat.element;
       const cxE = (plat.x / 100) * w;
@@ -300,6 +405,17 @@ export async function rendreApercuPng(
             return `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${Math.max(0.4, (pt.taille / 2) * k).toFixed(1)}" fill="${esc(pt.couleur)}" opacity="${pt.opacite.toFixed(3)}"/>`;
           })
           .join("")}</g>`;
+      }
+      // Étape 31 : élément extrudé, même dessin que le rendu Remotion.
+      if (estExtrude(e)) {
+        const texteAffiche = e.type === "compteur" && e.compteur
+          ? texteCompteur(e.compteur, tDansPlan, { expressions: e.expressions, dureePlan: planActif.duree })
+          : e.texteMode === "aucun"
+            ? e.texte
+            : e.texteMode === "mot"
+              ? e.texte.split(/\s+/).slice(0, unitesVisibles(e.texte, "mot", e.texteDebut, e.textePas, tDansPlan)).join(" ")
+              : [...e.texte].slice(0, unitesVisibles(e.texte, "lettre", e.texteDebut, e.textePas, tDansPlan)).join("");
+        return svgExtrusion(plat, tDansPlan, w, h, texteAffiche, `ombre-extrusion-${compteurOmbresExtrusion++}`);
       }
       if (e.type === "rectangle" || e.type === "cercle") {
         const rx = e.type === "cercle" ? lw / 2 : e.rayon * k;
@@ -517,6 +633,16 @@ export async function rendreApercuPng(
           }
           const lw = (e.largeur / 100) * w;
           const lh = (e.hauteur / 100) * h;
+          // Étape 31 : un élément extrudé peut aussi vivre dans une
+          // transition libre, même dessin que dans une scène libre.
+          if (estExtrude(e)) {
+            const texte =
+              e.type === "compteur" && e.compteur
+                ? texteCompteur(e.compteur, t, { expressions: e.expressions, dureePlan: transitionActive.duree })
+                : e.texte;
+            morceaux.push(svgExtrusion(plat, t, w, h, texte, `ombre-extrusion-transition-${morceaux.length}`));
+            continue;
+          }
           if (e.type === "rectangle" || e.type === "cercle") {
             const rx = e.type === "cercle" ? lw / 2 : e.rayon * k;
             morceaux.push(
