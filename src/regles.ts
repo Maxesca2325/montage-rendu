@@ -264,6 +264,15 @@ export const REGLES: Regle[] = [
     controle: "ia",
   },
 
+  // Par niche (ce que les monteurs et créateurs de chaque niche ont dit eux-mêmes)
+  { id: "vlog", domaine: "Vlog", regle: "Monter dans l'ordre chronologique d'abord, réorganiser ensuite ; presque que des coupes franches.", chiffre: null, source: "Casey Neistat, entretien PremiumBeat", lien: "https://www.premiumbeat.com/blog/casey-neistat-creative-video-content/", controle: "ia" },
+  { id: "test-tech", domaine: "Tests tech", regle: "Le test est presque entièrement écrit à l'avance ; titre et miniature font au moins la moitié de l'histoire.", chiffre: null, source: "Marques Brownlee (MKBHD), entretien Stratechery 2024", lien: "https://stratechery.com/2024/an-interview-with-marques-brownlee-mkbhd-about-being-a-youtube-star/", controle: "ia" },
+  { id: "style-propre", domaine: "YouTube, toutes niches", regle: "Garder un style de montage reconnaissable plutôt que suivre les tendances de la plateforme.", chiffre: null, source: "Mariah Zenk, monteuse principale de MKBHD (Tubefilter)", lien: "https://www.tubefilter.com/?p=194324", controle: "ia" },
+  { id: "cuisine", domaine: "Cuisine", regle: "Ouvrir sur le plat fini, et mettre un moment qui fait saliver (fromage qui file, chocolat coulant) dans chaque vidéo.", chiffre: "environ 90 s par vidéo", source: "Productrices de Tasty, CNBC 2017", lien: "https://www.cnbc.com/2017/07/27/why-buzzfeeds-tasty-food-videos-are-so-addictive.html", controle: "ia" },
+  { id: "education", domaine: "Éducation", regle: "Vérifier chaque fait : une explication claire mais fausse laisse le public sûr de lui et plus mal informé.", chiffre: null, source: "Kulgemeyer et Wittwer, étude sur les vidéos d'explication en physique, 2022", lien: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8932681/", controle: "ia" },
+  { id: "clip-musical", domaine: "Clips musicaux", regle: "Placer les coupes sur les paroles d'abord, ajouter les coupes sur le temps à la fin ; casser le rythme exprès de temps en temps, laisser respirer, chaque coupe a une intention.", chiffre: null, source: "Ian McLaughlin, Tyler Hurst, Felix Brady, Lucas Moesch (LBB Online)", lien: "https://lbbonline.com/news/more-than-just-cutting-to-the-beat-the-nuance-of-editing-music-videos", controle: "ia" },
+  { id: "gaming-humour", domaine: "Gaming, humour", regle: "Couper les temps morts, garder une courte pause avant la chute, zoomer sur ce que le joueur a raté, appuyer la blague avec une musique ou un arrêt sur image.", chiffre: null, source: "Analyse du montage de Neebs Gaming (Creator Handbook, auteur Tom Grennell)", lien: "https://www.creatorhandbook.net/how-neebs-gaming-edits-videos-to-make-them-funnier-and-how-you-can-too/", controle: "ia" },
+
   // Technique
   {
     id: "zone-graphique",
