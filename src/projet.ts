@@ -33,6 +33,7 @@ export type NomAnimation = (typeof NOMS_ANIMATIONS)[number];
 const duree = z.number().positive().max(60 * 60);
 const moment = z.number().min(0).max(6 * 60 * 60);
 const lien = z.string().url();
+const couleurHex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Couleur au format #rrggbb attendue.");
 
 const contenuAnimation = z.object({
   type: z.literal("animation"),
@@ -60,6 +61,40 @@ const contenuImage = z.object({
   noirEtBlanc: z.boolean().default(false),
   zoom: z.boolean().default(true),
 });
+
+// Étape 13 : plan 3D. Une forme (ou un modèle GLB ou GLTF donné par son lien)
+// tourne dans la lumière avec son ombre portée, et un texte en perspective se
+// pose dessous. Le rendu est dans src/Scene3D.tsx (Three.js par
+// @remotion/three), chargé seulement quand un plan 3D joue. Les calculs
+// simples (rotation, couleurs, taille du texte) sont dans src/scene3d.ts.
+export const FORMES_3D = ["cube", "sphere", "anneau", "pyramide"] as const;
+export type Forme3D = (typeof FORMES_3D)[number];
+
+// Fond du plan 3D : une des trois couleurs du projet.
+export const FONDS_3D = ["sombre", "clair", "accent"] as const;
+export type Fond3D = (typeof FONDS_3D)[number];
+
+export const schemaContenu3D = z.object({
+  type: z.literal("3d"),
+  forme: z.enum(FORMES_3D).default("cube"),
+  // Texte en perspective sous la forme. Vide : pas de texte.
+  texte: z.string().max(60).default(""),
+  // Couleur de la forme. Absente : la couleur accent du projet, ou la couleur
+  // claire si le fond est déjà l'accent.
+  couleur: couleurHex.optional(),
+  fond: z.enum(FONDS_3D).default("sombre"),
+  // Taille de la forme : 1 est la taille de base, 2 le double.
+  taille: z.number().min(0.3).max(2).default(1),
+  // Vitesse de rotation en tours par seconde. 0 : la forme ne tourne pas.
+  // Un nombre négatif tourne dans l'autre sens.
+  vitesseRotation: z.number().min(-2).max(2).default(0.25),
+  // Ombre portée de la forme sur le sol du plan.
+  ombre: z.boolean().default(true),
+  // Lien https d'un modèle 3D au format GLB ou GLTF. Présent, il remplace la
+  // forme. Le site qui héberge le modèle doit laisser le navigateur le lire.
+  modele: lien.optional(),
+});
+export type Contenu3D = z.infer<typeof schemaContenu3D>;
 
 // Étape 5 : images clés, transitions et couleurs, valables pour tous les types de plans.
 export const COURBES_NOMS = ["entree", "sortie", "standard", "lineaire"] as const;
@@ -136,8 +171,6 @@ export const schemaMasque = z.object({
 });
 export type Masque = z.infer<typeof schemaMasque>;
 
-const couleurHex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Couleur au format #rrggbb attendue.");
-
 // Fond vert (chroma key) : la couleur clé devient transparente dans le rendu.
 // tolerance : plus elle est grande, plus de couleurs proches de la clé partent.
 // douceur : largeur du bord fondu entre le sujet et le fond retiré.
@@ -154,7 +187,7 @@ export type FondVert = z.infer<typeof schemaFondVert>;
 export const schemaPlan = z.object({
   id: z.string().min(1),
   duree,
-  contenu: z.discriminatedUnion("type", [contenuAnimation, contenuVideo, contenuImage]),
+  contenu: z.discriminatedUnion("type", [contenuAnimation, contenuVideo, contenuImage, schemaContenu3D]),
   // Mouvement du plan entier dans le temps. Vide : pas de mouvement.
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Transition d'entrée : le plan arrive par-dessus la fin du plan d'avant.

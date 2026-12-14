@@ -297,7 +297,7 @@ export const changerFormatProjet = (
   const copie = structuredClone(projet);
   copie.format = format;
   copie.plans = copie.plans.map((plan) =>
-    plan.contenu.type === "animation" || plan.recadrage
+    plan.contenu.type === "animation" || plan.contenu.type === "3d" || plan.recadrage
       ? plan
       : { ...plan, recadrage: { fond, x: 0, y: 0 } },
   );

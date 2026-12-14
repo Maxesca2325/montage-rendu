@@ -119,6 +119,8 @@ a { color: var(--accent-2); }
 }
 .clip + .clip { box-shadow: -1px 0 0 var(--surface); }
 .clip.image, .clip.video { background: var(--media); }
+.clip.troisd { background: #6d3bd8; }
+.mini-3d { display: flex; align-items: center; justify-content: center; }
 .clip-images { display: flex; height: 100%; gap: 1px; opacity: 0.95; pointer-events: none; }
 .clip-images > div { flex: 1 1 0; }
 .clip-nom {
@@ -183,6 +185,10 @@ a { color: var(--accent-2); }
   font-size: 11px; line-height: 1.25; border-radius: 12px;
 }
 .carte-animation > div { width: 100%; height: auto !important; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; }
+.carte-animation > .apercu-3d {
+  display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 9 / 16;
+  border-radius: 8px; background: var(--fond); color: var(--accent-2);
+}
 
 .segment { display: flex; background: var(--fond); border-radius: 10px; padding: 3px; gap: 3px; margin-top: 6px; }
 .segment button { flex: 1; background: transparent; min-height: 36px; }

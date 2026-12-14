@@ -3,22 +3,28 @@ import { Player, Thumbnail, type PlayerRef } from "@remotion/player";
 import { Montage } from "../../src/Montage";
 import { ANIMATIONS, type Champ } from "../../src/animations";
 import {
+  FONDS_3D,
+  FORMES_3D,
   FPS,
   NOMS_ANIMATIONS,
   dimensions,
   dureeTotale,
   verifierProjet,
   type Calque,
+  type Contenu3D,
+  type Fond3D,
+  type Forme3D,
   type NomAnimation,
   type Plan,
   type Projet,
 } from "../../src/projet";
+import { FORMES_3D_CATALOGUE } from "../../src/scene3d";
 import { Icone, type NomIcone } from "./Icone";
 import { Accueil } from "./Accueil";
 import { enregistrerProjet, lireProjet } from "./projets";
 import { compresserVideo, doitCompresser } from "./compression";
 import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, utiliserCode } from "./stockage";
-import { Effets } from "./Effets";
+import { Curseur, Effets } from "./Effets";
 import { Controle } from "./Controle";
 import { SousTitresAuto } from "./SousTitresAuto";
 import { CoupesAuto } from "./CoupesAuto";
@@ -32,7 +38,7 @@ const ECHELLE_MIN = 12;
 const ECHELLE_MAX = 220;
 
 type Choix = { type: "plan" | "calque"; id: string } | null;
-type Feuille = null | "reglages" | "animations" | "media" | "son" | "projet" | "format";
+type Feuille = null | "reglages" | "animations" | "troisd" | "media" | "son" | "projet" | "format";
 
 const id = () => Math.random().toString(36).slice(2, 9);
 const arrondi = (n: number) => Math.round(n * 10) / 10;
@@ -54,7 +60,13 @@ const debutsPlans = (plans: Plan[]) => {
 };
 
 const nomPlan = (p: Plan) =>
-  p.contenu.type === "animation" ? ANIMATIONS[p.contenu.animation].libelle : p.contenu.type === "image" ? "Photo" : "Vidéo";
+  p.contenu.type === "animation"
+    ? ANIMATIONS[p.contenu.animation].libelle
+    : p.contenu.type === "3d"
+      ? `3D ${FORMES_3D_CATALOGUE[p.contenu.forme].nom.toLowerCase()}`
+      : p.contenu.type === "image"
+        ? "Photo"
+        : "Vidéo";
 
 // ---------------------------------------------------------------------------
 
@@ -487,6 +499,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
       ]
     : [
         { icone: "animation", libelle: "Animation", action: () => setFeuille("animations") },
+        { icone: "cube", libelle: "3D", action: () => setFeuille("troisd") },
         { icone: "media", libelle: "Média", action: () => setFeuille("media") },
         { icone: "texte", libelle: "Texte", action: ajouterSousTitre },
         { icone: "son", libelle: "Son", action: () => setFeuille("son") },
@@ -582,7 +595,9 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
                   : "Sous-titre"
               : feuille === "animations"
                 ? "Animations"
-                : feuille === "media"
+                : feuille === "troisd"
+                  ? "Plan 3D"
+                  : feuille === "media"
                   ? "Photo ou vidéo"
                   : feuille === "son"
                     ? "Son ou musique"
@@ -611,6 +626,43 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
                 </button>
               ))}
             </div>
+          ) : null}
+          {feuille === "troisd" ? (
+            <>
+              <p className="discret">
+                Choisis une forme : elle tourne dans la lumière avec son ombre, aux couleurs de ton projet.
+                Ensuite, touche le plan puis Modifier pour le texte, la couleur, la taille et la vitesse.
+              </p>
+              <div className="grille-animations">
+                {FORMES_3D.map((forme) => (
+                  <button
+                    key={forme}
+                    className="carte-animation"
+                    onClick={() =>
+                      ajouterPlan({
+                        id: id(),
+                        duree: 3,
+                        contenu: {
+                          type: "3d",
+                          forme,
+                          texte: "Ton texte",
+                          fond: "sombre",
+                          taille: 1,
+                          vitesseRotation: 0.25,
+                          ombre: true,
+                        },
+                      })
+                    }
+                  >
+                    <span className="apercu-3d" aria-hidden>
+                      <Icone nom="cube" taille={34} />
+                    </span>
+                    <strong>{FORMES_3D_CATALOGUE[forme].nom}</strong>
+                    <span className="discret">{FORMES_3D_CATALOGUE[forme].description}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           ) : null}
           {feuille === "media" ? (
             <AjoutLien
@@ -809,7 +861,7 @@ const Pistes = memo(function Pistes({
           return (
             <div
               key={p.id}
-              className={`clip ${p.contenu.type} ${choisi ? "choisi" : ""}`}
+              className={`clip ${p.contenu.type === "3d" ? "troisd" : p.contenu.type} ${choisi ? "choisi" : ""}`}
               style={{ left: debuts[i] * echelle, width: w }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -849,6 +901,25 @@ const Pistes = memo(function Pistes({
 /** Petite image d'un plan, dessinée par Remotion comme dans la vidéo finale. */
 const MiniApercu = memo(function MiniApercu({ projet, plan, instant = 0.6 }: { projet: Projet; plan: Plan; instant?: number }) {
   const { width, height } = dimensions(projet.format);
+  // Étape 13 : pas de vraie scène 3D dans les vignettes de la timeline. Il y
+  // en a jusqu'à 5 par plan, et chaque scène ouvre un contexte WebGL : le
+  // téléphone saturerait. Une vignette simple aux couleurs du projet suffit,
+  // le grand aperçu montre la vraie 3D.
+  if (plan.contenu.type === "3d") {
+    return (
+      <div
+        className="mini-3d"
+        style={{
+          height: "100%",
+          aspectRatio: `${width} / ${height}`,
+          backgroundColor: projet.couleurs[plan.contenu.fond],
+          color: plan.contenu.fond === "clair" ? projet.couleurs.sombre : projet.couleurs.clair,
+        }}
+      >
+        <Icone nom="cube" taille={18} />
+      </div>
+    );
+  }
   const images = Math.max(1, Math.round(plan.duree * FPS));
   const seul = useMemo<Projet>(() => ({ ...projet, plans: [plan], calques: [] }), [projet, plan]);
   return (
@@ -1080,6 +1151,122 @@ const Pas: React.FC<{ valeur: number; changer: (v: number) => void; memoriser: (
   </div>
 );
 
+const NOMS_FONDS_3D: Record<Fond3D, string> = {
+  sombre: "Fond sombre",
+  clair: "Fond clair",
+  accent: "Fond accent",
+};
+
+/** Étape 13 : réglages d'un plan 3D. L'aperçu bouge en direct. */
+const Reglages3D: React.FC<{
+  contenu: Contenu3D;
+  memoriser: () => void;
+  modifier: (f: (p: Plan) => void) => void;
+}> = ({ contenu: c, memoriser, modifier }) => {
+  const changer = (patch: Partial<Contenu3D>) =>
+    modifier((p) => {
+      if (p.contenu.type === "3d") Object.assign(p.contenu, patch);
+    });
+  return (
+    <>
+      <label>Forme 3D</label>
+      <div className="puces">
+        {FORMES_3D.map((forme) => (
+          <button
+            key={forme}
+            className={c.forme === forme ? "actif" : ""}
+            onClick={() => (memoriser(), changer({ forme: forme as Forme3D }))}
+          >
+            {FORMES_3D_CATALOGUE[forme].nom}
+          </button>
+        ))}
+      </div>
+      <label>Texte sous la forme (vide : pas de texte)</label>
+      <input
+        value={c.texte}
+        maxLength={60}
+        onFocus={memoriser}
+        onChange={(e) => changer({ texte: e.target.value })}
+        placeholder="Ton texte"
+      />
+      <label>Couleur de la forme</label>
+      <div className="puces">
+        <button
+          className={!c.couleur ? "actif" : ""}
+          onClick={() =>
+            modifier((p) => {
+              if (p.contenu.type === "3d") delete p.contenu.couleur;
+            })
+          }
+        >
+          Couleur du projet
+        </button>
+      </div>
+      <label className="choix-couleur">
+        Ou une couleur à toi
+        <input
+          type="color"
+          value={c.couleur ?? "#1f3fe0"}
+          onFocus={memoriser}
+          onChange={(e) => changer({ couleur: e.target.value })}
+        />
+      </label>
+      <label>Fond du plan</label>
+      <div className="puces">
+        {FONDS_3D.map((fond) => (
+          <button
+            key={fond}
+            className={c.fond === fond ? "actif" : ""}
+            onClick={() => (memoriser(), changer({ fond: fond as Fond3D }))}
+          >
+            {NOMS_FONDS_3D[fond]}
+          </button>
+        ))}
+      </div>
+      <Curseur libelle="Taille de la forme" valeur={c.taille} min={0.3} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changer({ taille: v })} />
+      <Curseur
+        libelle="Vitesse de rotation (tours par seconde)"
+        valeur={c.vitesseRotation}
+        min={-1}
+        max={1}
+        pas={0.05}
+        memoriser={memoriser}
+        changer={(v) => changer({ vitesseRotation: v })}
+      />
+      <p className="discret">À 0, la forme ne tourne pas. Un nombre négatif tourne dans l'autre sens.</p>
+      <label className="coche">
+        <input
+          type="checkbox"
+          checked={c.ombre}
+          onChange={(e) => {
+            memoriser();
+            changer({ ombre: e.target.checked });
+          }}
+        />
+        Ombre portée sous la forme
+      </label>
+      <label>Modèle 3D à la place de la forme (lien GLB ou GLTF, vide : la forme)</label>
+      <input
+        value={c.modele ?? ""}
+        onFocus={memoriser}
+        onChange={(e) =>
+          modifier((p) => {
+            if (p.contenu.type !== "3d") return;
+            const lien = e.target.value.trim();
+            if (lien) p.contenu.modele = lien;
+            else delete p.contenu.modele;
+          })
+        }
+        placeholder="https://.../modele.glb"
+      />
+      <p className="discret">
+        Le modèle remplace la forme et tourne pareil. Le site qui héberge le fichier doit laisser le
+        navigateur le lire, sinon la forme prend le relais dans l'aperçu et le rendu s'arrête avec un message.
+      </p>
+    </>
+  );
+};
+
 const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, memoriser, modifier }) => {
   const c = plan.contenu;
   return (
@@ -1122,13 +1309,15 @@ const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: 
           ))}
           <p className="discret">Un champ vide garde le texte d'exemple de l'animation.</p>
         </>
+      ) : c.type === "3d" ? (
+        <Reglages3D contenu={c} memoriser={memoriser} modifier={modifier} />
       ) : (
         <>
           <label>Lien du fichier</label>
           <input
             value={c.src}
             onFocus={memoriser}
-            onChange={(e) => modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.src = e.target.value)))}
+            onChange={(e) => modifier((p) => void ((p.contenu.type === "video" || p.contenu.type === "image") && (p.contenu.src = e.target.value)))}
           />
           <label className="coche">
             <input
@@ -1136,7 +1325,7 @@ const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: 
               checked={c.noirEtBlanc}
               onChange={(e) => {
                 memoriser();
-                modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.noirEtBlanc = e.target.checked)));
+                modifier((p) => void ((p.contenu.type === "video" || p.contenu.type === "image") && (p.contenu.noirEtBlanc = e.target.checked)));
               }}
             />
             Noir et blanc
@@ -1147,7 +1336,7 @@ const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: 
               checked={c.zoom}
               onChange={(e) => {
                 memoriser();
-                modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.zoom = e.target.checked)));
+                modifier((p) => void ((p.contenu.type === "video" || p.contenu.type === "image") && (p.contenu.zoom = e.target.checked)));
               }}
             />
             Zoom lent

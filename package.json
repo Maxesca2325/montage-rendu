@@ -13,24 +13,29 @@
     "serveur": "node serveur/index.ts",
     "build:vercel": "node scripts/vercel-build.mjs",
     "test:clips": "node scripts/test-clips.mjs",
-    "test:effets": "node scripts/test-effets-avances.mjs"
+    "test:effets": "node scripts/test-effets-avances.mjs",
+    "test:3d": "node scripts/test-3d.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@react-three/fiber": "^9.8.2",
     "@remotion/cli": "4.0.549",
     "@remotion/google-fonts": "4.0.549",
     "@remotion/motion-blur": "^4.0.549",
     "@remotion/player": "^4.0.549",
+    "@remotion/three": "4.0.549",
     "@resvg/resvg-wasm": "^2.6.2",
     "mediabunny": "^1.66.7",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "remotion": "4.0.549",
+    "three": "^0.187.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react": "19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
     "typescript": "5.9.3",
     "vite": "^6.4.1"
   }

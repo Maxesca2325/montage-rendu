@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "titre": "Exemple 3D",
+  "format": "9:16",
+  "pack": "decryptage",
+  "couleurs": {
+    "accent": "#1f3fe0",
+    "clair": "#efeeea",
+    "sombre": "#0b0d12"
+  },
+  "plans": [
+    {
+      "id": "p1",
+      "duree": 3,
+      "contenu": {
+        "type": "3d",
+        "forme": "cube",
+        "texte": "Étape 13",
+        "fond": "sombre",
+        "taille": 1,
+        "vitesseRotation": 0.25,
+        "ombre": true
+      }
+    },
+    {
+      "id": "p2",
+      "duree": 3,
+      "contenu": {
+        "type": "3d",
+        "forme": "anneau",
+        "texte": "Anneau",
+        "couleur": "#e0a31f",
+        "fond": "clair",
+        "taille": 1.1,
+        "vitesseRotation": -0.2,
+        "ombre": true
+      },
+      "transition": {
+        "type": "fondu",
+        "duree": 0.4
+      }
+    },
+    {
+      "id": "p3",
+      "duree": 3,
+      "contenu": {
+        "type": "3d",
+        "forme": "sphere",
+        "texte": "Sphère",
+        "fond": "accent",
+        "taille": 1,
+        "vitesseRotation": 0.3,
+        "ombre": true
+      },
+      "transition": {
+        "type": "zoom",
+        "duree": 0.4
+      }
+    },
+    {
+      "id": "p4",
+      "duree": 3,
+      "contenu": {
+        "type": "3d",
+        "forme": "pyramide",
+        "texte": "Pyramide",
+        "fond": "sombre",
+        "taille": 1,
+        "vitesseRotation": 0.25,
+        "ombre": false
+      }
+    }
+  ],
+  "calques": []
+}

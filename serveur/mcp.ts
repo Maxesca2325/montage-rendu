@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  FONDS_3D,
+  FORMES_3D,
   LUTS,
   NOMS_ANIMATIONS,
   dureeTotale,
   schemaBrief,
+  schemaContenu3D,
   schemaFondVert,
   schemaMasque,
   verifierProjet,
@@ -797,6 +800,60 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
           lut: modifie?.lut ?? null,
           masque: modifie?.masque ?? null,
           fondVert: modifie?.fondVert ?? null,
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "add_plan_3d",
+    {
+      title: "Ajouter un plan 3D (étape 13)",
+      description:
+        "Étape 13 : ajoute un plan 3D au projet. Une forme (cube, sphere, anneau ou pyramide) tourne dans la lumière avec son ombre portée, aux couleurs du projet, avec un texte en perspective dessous si texte est donné. couleur : couleur de la forme au format #rrggbb, absente elle prend l'accent du projet. fond : sombre, clair ou accent, une des couleurs du projet. taille : 0,3 à 2, 1 est la taille de base. vitesseRotation : tours par seconde, de -2 à 2, 0 ne tourne pas, négatif tourne dans l'autre sens. ombre : ombre portée sous la forme, vrai par défaut. modele : lien https d'un modèle GLB ou GLTF qui remplace la forme ; le site qui l'héberge doit laisser le navigateur le lire, sinon le rendu s'arrête avec un message clair. index : place du plan dans la liste, par défaut à la fin. Les mêmes réglages existent dans l'éditeur, bouton 3D puis Modifier. Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans les réglages Vercel du serveur ; sans elle, cet outil échoue proprement.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        duree: z.number().positive().max(120).default(3),
+        forme: z.enum(FORMES_3D).default("cube"),
+        texte: z.string().max(60).default(""),
+        couleur: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/, "Couleur au format #rrggbb attendue.")
+          .optional(),
+        fond: z.enum(FONDS_3D).default("sombre"),
+        taille: z.number().min(0.3).max(2).default(1),
+        vitesseRotation: z.number().min(-2).max(2).default(0.25),
+        ombre: z.boolean().default(true),
+        modele: z.string().url().optional(),
+        index: z.number().int().min(0).optional(),
+      },
+    },
+    async ({ projetId, duree, index, ...reglages }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const contenu = schemaContenu3D.parse({ type: "3d", ...reglages });
+        const plan: Plan = {
+          id: `plan-${randomUUID().slice(0, 6)}`,
+          duree,
+          contenu,
+          imagesCles: [],
+          transition: { type: "coupe", duree: 0.4 },
+          flouMouvement: false,
+        };
+        if (index !== undefined && index <= v.projet.plans.length) v.projet.plans.splice(index, 0, plan);
+        else v.projet.plans.push(plan);
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après ajout : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        return json({
+          ok: true,
+          planId: plan.id,
+          contenu,
+          plansCount: apres.projet.plans.length,
+          dureeTotale: dureeTotale(apres.projet),
           editorUrl: lienEditeur(projetId),
         });
       }),

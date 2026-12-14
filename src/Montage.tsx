@@ -6,13 +6,17 @@ import {
   Img,
   OffthreadVideo,
   Sequence,
+  cancelRender,
+  continueRender,
+  delayRender,
   interpolate,
   useCurrentFrame,
+  useRemotionEnvironment,
   useVideoConfig,
 } from "remotion";
 import { CameraMotionBlur } from "@remotion/motion-blur";
 import { ANIMATIONS, TEXTE } from "./animations";
-import { FPS, type Calque, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
+import { FPS, type Calque, type Contenu3D, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
 import { filtreLut, masqueCss, matriceFondVert } from "./effetsAvances";
 
 // Transforme un projet (le fichier JSON) en vidéo Remotion.
@@ -23,7 +27,7 @@ const images = (secondes: number) => Math.max(1, Math.round(secondes * FPS));
 const Media: React.FC<{ plan: Plan; couleurs: Couleurs }> = ({ plan, couleurs }) => {
   const frame = useCurrentFrame();
   const c = plan.contenu;
-  if (c.type === "animation") return null;
+  if (c.type === "animation" || c.type === "3d") return null;
   const zoom = c.zoom ? interpolate(frame, [0, images(plan.duree)], [1, 1.08]) : 1;
   // Étape 11 : recadrage. Sans réglage, plein cadre centré comme avant.
   // x et y décalent le sujet par rapport au centre, en %.
@@ -213,8 +217,52 @@ const HabillageSimple: React.FC<{ plan: Plan; avance: number; children: React.Re
   );
 };
 
+// Étape 13 : le plan 3D (Three.js) est chargé seulement quand un plan 3D
+// joue. Les projets sans 3D ne téléchargent pas Three.js dans l'éditeur, et
+// le rendu attend le chargement avant de dessiner l'image (delayRender).
+type Composant3D = React.ComponentType<{ contenu: Contenu3D; couleurs: Couleurs; dureeImages: number }>;
+let promesse3D: Promise<Composant3D> | null = null;
+const charger3D = (): Promise<Composant3D> => {
+  if (!promesse3D) promesse3D = import("./Scene3D").then((m) => m.Plan3D);
+  return promesse3D;
+};
+
+const Plan3DLazy: React.FC<{ contenu: Contenu3D; couleurs: Couleurs; dureeImages: number }> = (props) => {
+  const [Composant, setComposant] = React.useState<Composant3D | null>(null);
+  const { isRendering } = useRemotionEnvironment();
+  React.useEffect(() => {
+    let vivant = true;
+    const poignee = delayRender("Chargement de la 3D");
+    charger3D().then(
+      (C) => {
+        if (!vivant) return;
+        setComposant(() => C);
+        continueRender(poignee);
+      },
+      (erreur) => {
+        if (!vivant) return;
+        if (isRendering) cancelRender(erreur instanceof Error ? erreur : new Error(String(erreur)));
+        else {
+          console.error("La 3D n'a pas pu se charger dans l'aperçu.", erreur);
+          continueRender(poignee);
+        }
+      },
+    );
+    return () => {
+      vivant = false;
+    };
+  }, [isRendering]);
+  if (!Composant) {
+    return <AbsoluteFill style={{ backgroundColor: props.couleurs[props.contenu.fond] }} />;
+  }
+  return <Composant {...props} />;
+};
+
 const PlanVue: React.FC<{ plan: Plan; couleurs: Couleurs }> = ({ plan, couleurs }) => {
   const c = plan.contenu;
+  if (c.type === "3d") {
+    return <Plan3DLazy contenu={c} couleurs={couleurs} dureeImages={images(plan.duree)} />;
+  }
   if (c.type === "animation") {
     const { Composant } = ANIMATIONS[c.animation];
     return <Composant reglages={c.reglages} couleurs={couleurs} dureeImages={images(plan.duree)} />;

@@ -80,6 +80,18 @@ function resumePlan(plan: Plan): { titre: string; lignes: string[]; fond: string
       texte: "",
     };
   }
+  if (plan.contenu.type === "3d") {
+    return {
+      titre: `Plan 3D ${plan.contenu.forme}`,
+      lignes: [
+        plan.contenu.modele ? "Modèle 3D par lien" : `Forme : ${plan.contenu.forme}`,
+        plan.contenu.texte ? `Texte : ${plan.contenu.texte}` : "Sans texte",
+        `Rotation : ${plan.contenu.vitesseRotation} tour par seconde`,
+      ],
+      fond: "",
+      texte: "",
+    };
+  }
   if (plan.contenu.type === "video") {
     return {
       titre: "Plan vidéo",
@@ -144,7 +156,15 @@ export async function rendreApercuPng(
   const { accent, clair, sombre } = projet.couleurs;
   const tr = planActif ? interpoler(planActif.imagesCles ?? [], tDansPlan) : { x: 0, y: 0, echelle: 1, rotation: 0, opacite: 1 };
   const info = planActif ? resumePlan(planActif) : { titre: "Projet vide", lignes: [], fond: sombre, texte: clair };
-  const fondCouleur = info.fond || (planActif?.contenu.type === "animation" && planActif.contenu.reglages?.fond === "clair" ? clair : planActif?.contenu.type === "animation" && planActif.contenu.reglages?.fond === "accent" ? accent : sombre);
+  const fondCouleur =
+    info.fond ||
+    (planActif?.contenu.type === "3d"
+      ? projet.couleurs[planActif.contenu.fond]
+      : planActif?.contenu.type === "animation" && planActif.contenu.reglages?.fond === "clair"
+        ? clair
+        : planActif?.contenu.type === "animation" && planActif.contenu.reglages?.fond === "accent"
+          ? accent
+          : sombre);
   const texteCouleur = fondCouleur === clair ? sombre : clair;
 
   const cx = w / 2;

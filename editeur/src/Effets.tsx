@@ -1,5 +1,7 @@
 // Étape 5 dans l'éditeur : transition d'entrée, mouvement (images clés), couleur et vitesse d'un plan.
 // Étape 12 : LUT, masque et fond vert, réglés ici et rendus dans src/Montage.tsx.
+// Étape 13 : les réglages propres au plan 3D sont dans App.tsx (ReglagesPlan),
+// le recadrage et le fond vert ne concernent que les plans vidéo et image.
 import {
   FONDS_RECADRAGE,
   FORMES_MASQUE,
@@ -55,7 +57,7 @@ const MOUVEMENTS: { id: string; nom: string; debut: Partial<Cle>; fin: Partial<C
   { id: "rotation", nom: "Petite rotation", debut: { rotation: -4, echelle: 1.05 }, fin: { rotation: 0, echelle: 1 } },
 ];
 
-const Curseur: React.FC<{ libelle: string; valeur: number; min: number; max: number; pas: number; memoriser: () => void; changer: (v: number) => void }> = ({
+export const Curseur: React.FC<{ libelle: string; valeur: number; min: number; max: number; pas: number; memoriser: () => void; changer: (v: number) => void }> = ({
   libelle,
   valeur,
   min,
@@ -93,7 +95,7 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
     modifier((p) => void (p.recadrage = { ...recadrage, ...p.recadrage, ...patch }));
   return (
     <>
-      {plan.contenu.type !== "animation" ? (
+      {plan.contenu.type === "video" || plan.contenu.type === "image" ? (
         <>
           <h3 className="titre-section">Recadrage et fond</h3>
           <p className="discret">
@@ -283,7 +285,7 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
         </>
       ) : null}
 
-      {plan.contenu.type !== "animation" ? (
+      {plan.contenu.type === "video" || plan.contenu.type === "image" ? (
         <>
           <h3 className="titre-section">Fond vert</h3>
           <p className="discret">

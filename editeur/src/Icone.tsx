@@ -12,6 +12,7 @@ const TRACES = {
   texte: "M5 6V4h14v2M12 4v16M9 20h6",
   son: "M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
   format: "M8 3h8v18H8zM3 8v8M21 8v8",
+  cube: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12L4 7.5M12 12v9",
   reglages: "M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4",
   couper: "M6 6a2.5 2.5 0 1 0 0 .01M6 18a2.5 2.5 0 1 0 0 .01M8 7.5L20 18M8 16.5L20 6",
   dupliquer: "M8 8h12v12H8zM16 8V4H4v12h4",
