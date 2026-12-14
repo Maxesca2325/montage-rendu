@@ -79,6 +79,24 @@ export const schemaImageCle = z.object({
 
 export const TRANSITIONS = ["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"] as const;
 
+// Étape 11 : recadrage d'un plan vidéo ou image quand le format du projet ne colle
+// pas à celui de l'image (par exemple une vidéo 16:9 dans un Short 9:16).
+// - « plein » : l'image remplit tout le cadre, les bords sont coupés.
+// - « flou » : l'image entière reste visible, le fond est la même image floutée.
+// - « couleur » : l'image entière reste visible sur la couleur sombre du projet.
+// x et y décalent le sujet par rapport au centre, en % (0 = centre). Choix techniques.
+export const FONDS_RECADRAGE = ["plein", "flou", "couleur"] as const;
+export type FondRecadrage = (typeof FONDS_RECADRAGE)[number];
+
+export const schemaRecadrage = z.object({
+  fond: z.enum(FONDS_RECADRAGE).default("plein"),
+  // Décalage horizontal du sujet : -50 (vers la gauche) à 50 (vers la droite).
+  x: z.number().min(-50).max(50).default(0),
+  // Décalage vertical du sujet : -50 (vers le haut) à 50 (vers le bas).
+  y: z.number().min(-50).max(50).default(0),
+});
+export type Recadrage = z.infer<typeof schemaRecadrage>;
+
 export const schemaPlan = z.object({
   id: z.string().min(1),
   duree,
@@ -91,6 +109,8 @@ export const schemaPlan = z.object({
     .default({ type: "coupe", duree: 0.4 }),
   // Flou de mouvement : le mouvement laisse une traînée comme une vraie caméra (rendu plus lent).
   flouMouvement: z.boolean().default(false),
+  // Étape 11 : recadrage et fond pour les plans vidéo et image. Absent : plein cadre centré.
+  recadrage: schemaRecadrage.optional(),
   // Réglages de couleur : 1 = neutre ; température de -1 (froid) à 1 (chaud).
   couleur: z
     .object({

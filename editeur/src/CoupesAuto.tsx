@@ -27,8 +27,9 @@ type Source = {
   calqueId?: string;
 };
 
-/** Décode le son d'un fichier (vidéo ou audio) sur le téléphone. Canal 0 seulement. */
-const decoder = async (src: string): Promise<{ echantillons: Float32Array; frequence: number }> => {
+/** Décode le son d'un fichier (vidéo ou audio) sur le téléphone. Canal 0 seulement.
+ *  Partagé avec les clips de l'étape 11 (editeur/src/Clips.tsx). */
+export const decoderSon = async (src: string): Promise<{ echantillons: Float32Array; frequence: number }> => {
   const reponse = await fetch(src);
   if (!reponse.ok) throw new Error("Le fichier n'a pas pu être lu. Vérifie ta connexion.");
   const donnees = await reponse.arrayBuffer();
@@ -114,7 +115,7 @@ export const CoupesAuto: React.FC<{ projet: Projet; changer: (f: (p: Projet) => 
     setOccupe(true);
     setEtat("Analyse de la musique sur ton téléphone…");
     try {
-      const { echantillons, frequence } = await decoder(sourceMusique.src);
+      const { echantillons, frequence } = await decoderSon(sourceMusique.src);
       const partie = extrait(echantillons, frequence, sourceMusique);
       const tempsSource = detecterTemps(partie, frequence, { sensibilite });
       const reperes = tempsSource.map((t) => arrondi(sourceMusique.debutProjet + t / sourceMusique.vitesse));
@@ -147,7 +148,7 @@ export const CoupesAuto: React.FC<{ projet: Projet; changer: (f: (p: Projet) => 
     setOccupe(true);
     setEtat("Analyse des silences sur ton téléphone…");
     try {
-      const { echantillons, frequence } = await decoder(sourceVoix.src);
+      const { echantillons, frequence } = await decoderSon(sourceVoix.src);
       const partie = extrait(echantillons, frequence, sourceVoix);
       const { gardes, silences } = segmentsSansSilences(partie, frequence, {
         seuilRelatif: seuil / 100,

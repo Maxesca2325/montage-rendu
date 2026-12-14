@@ -1,5 +1,11 @@
 // Étape 5 dans l'éditeur : transition d'entrée, mouvement (images clés), couleur et vitesse d'un plan.
-import { TRANSITIONS, type ImageCle, type NomTransition, type Plan } from "../../src/projet";
+import { FONDS_RECADRAGE, TRANSITIONS, type FondRecadrage, type ImageCle, type NomTransition, type Plan } from "../../src/projet";
+
+const NOMS_FONDS: Record<FondRecadrage, string> = {
+  plein: "Plein cadre recadré",
+  flou: "Fond flouté, image entière",
+  couleur: "Couleur du projet, image entière",
+};
 
 const NOMS_TRANSITIONS: Record<NomTransition, string> = {
   coupe: "Coupe franche",
@@ -52,8 +58,38 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
       const cible = quelle === 0 ? p.imagesCles[0] : p.imagesCles[p.imagesCles.length - 1];
       (cible as Record<string, unknown>)[k] = v;
     });
+  const recadrage = plan.recadrage ?? { fond: "plein" as FondRecadrage, x: 0, y: 0 };
+  const changerRecadrage = (patch: Partial<typeof recadrage>) =>
+    modifier((p) => void (p.recadrage = { ...recadrage, ...p.recadrage, ...patch }));
   return (
     <>
+      {plan.contenu.type !== "animation" ? (
+        <>
+          <h3 className="titre-section">Recadrage et fond</h3>
+          <p className="discret">
+            Utile quand le format du projet ne colle pas à l'image, par exemple une vidéo 16:9 dans un Short 9:16. L'aperçu bouge en direct.
+          </p>
+          <div className="puces">
+            {FONDS_RECADRAGE.map((fond) => (
+              <button
+                key={fond}
+                className={recadrage.fond === fond ? "actif" : ""}
+                onClick={() => (memoriser(), changerRecadrage({ fond }))}
+              >
+                {NOMS_FONDS[fond]}
+              </button>
+            ))}
+          </div>
+          <Curseur libelle="Sujet gauche, droite (%)" valeur={recadrage.x} min={-50} max={50} pas={1} memoriser={memoriser} changer={(v) => changerRecadrage({ x: v })} />
+          <Curseur libelle="Sujet haut, bas (%)" valeur={recadrage.y} min={-50} max={50} pas={1} memoriser={memoriser} changer={(v) => changerRecadrage({ y: v })} />
+          {recadrage.x !== 0 || recadrage.y !== 0 ? (
+            <button className="discret" onClick={() => (memoriser(), changerRecadrage({ x: 0, y: 0 }))}>
+              Remettre le sujet au centre
+            </button>
+          ) : null}
+        </>
+      ) : null}
+
       <h3 className="titre-section">Transition d'entrée</h3>
       <select
         value={plan.transition.type}

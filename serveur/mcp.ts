@@ -13,6 +13,7 @@ import {
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { controlerProjet } from "../src/regles";
 import { alignerCoupes } from "../src/analyseSon";
+import { changerFormatProjet, planVideoChoisi, projetClip } from "../src/clips";
 import { NICHES, controlerStyle, trouverStyle } from "../src/styles";
 import {
   ecrireProjetEspace,
@@ -658,6 +659,93 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
         projet.plans = projet.plans.map((plan, i) => ({ ...plan, duree: durees[i] }));
         await ecrireProjetEspace(espace, projetId, projet);
         return json({ ok: true, reperes: projet.reperes.length, durees, dureeTotale: dureeTotale(projet) });
+      }),
+  );
+
+  server.registerTool(
+    "make_clips",
+    {
+      title: "Créer des clips depuis une vidéo longue",
+      description:
+        "Étape 11 : crée un nouveau projet séparé par segment donné, depuis un plan vidéo long du projet (le plus long par défaut, ou planId). Les moments debut et fin sont en secondes depuis le début du plan, dans le temps du projet. Chaque clip reprend le même fichier avec debutSource et la durée du segment, la niche, le style et les couleurs, et les sous-titres et sons du segment recalés. Le projet d'origine n'est ni modifié ni supprimé. Pour proposer les segments, utilise get_transcript ou les sous-titres du projet, ou demande à Max de lancer « Proposer des clips » dans la feuille Projet de l'éditeur (analyse des silences et des temps forts sur son téléphone). Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans les réglages Vercel du serveur ; sans elle, cet outil échoue proprement.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        planId: z.string().optional().describe("Plan vidéo à découper. Par défaut : le plan vidéo le plus long."),
+        segments: z
+          .array(
+            z.object({
+              debut: z.number().min(0).describe("Début du segment, en secondes depuis le début du plan."),
+              fin: z.number().positive().describe("Fin du segment, en secondes depuis le début du plan."),
+              titre: z.string().min(1).max(120).optional(),
+            }),
+          )
+          .min(1)
+          .max(50),
+        format: z.enum(["9:16", "16:9"]).optional().describe("Format des clips. Par défaut : celui du projet d'origine."),
+        fond: z
+          .enum(["plein", "flou", "couleur"])
+          .optional()
+          .describe("Fond de recadrage quand le format change : plein cadre, fond flouté de la même image, ou couleur du projet. Par défaut : flou."),
+      },
+    },
+    async ({ projetId, planId, segments, format, fond }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const choix = planVideoChoisi(v.projet, planId);
+        if (!choix) return fail("Aucun plan vidéo trouvé dans ce projet. Ajoute d'abord la vidéo longue avec import_media.");
+        const clips = [];
+        for (const [i, segment] of segments.entries()) {
+          const clip = projetClip(v.projet, choix.plan.id, segment, {
+            format,
+            fond,
+            titre: segment.titre ?? `${v.projet.titre} clip ${i + 1}`,
+          });
+          const id = `p-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+          await ecrireProjetEspace(espace, id, clip);
+          clips.push({
+            id,
+            titre: clip.titre,
+            format: clip.format,
+            duree: clip.plans[0].duree,
+            sousTitres: clip.calques.filter((c) => c.type === "sous-titre").length,
+            editorUrl: lienEditeur(id),
+          });
+        }
+        return json({ ok: true, clips, projetOrigineInchange: projetId });
+      }),
+  );
+
+  server.registerTool(
+    "change_format",
+    {
+      title: "Changer le format du projet",
+      description:
+        "Étape 11 : passe un projet en 9:16 ou en 16:9 en gardant le sujet au centre. Par défaut, crée une copie dans le nouveau format et laisse l'original intact ; avec copie false, modifie le projet en place. Les plans vidéo et image sans recadrage reçoivent le fond choisi (flou par défaut : image entière sur fond flouté de la même image ; plein : plein cadre recadré ; couleur : image entière sur la couleur sombre du projet). La position du sujet se règle ensuite plan par plan (champ recadrage x et y, via edit_timeline). Les animations et les sous-titres s'adaptent déjà au format dans le rendu. Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans les réglages Vercel du serveur ; sans elle, cet outil échoue proprement.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        format: z.enum(["9:16", "16:9"]),
+        copie: z.boolean().optional().describe("Vrai par défaut : nouveau projet, original intact. Faux : modification en place."),
+        fond: z.enum(["plein", "flou", "couleur"]).optional(),
+      },
+    },
+    async ({ projetId, format, copie, fond }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const nouveau = changerFormatProjet(v.projet, format, fond ?? "flou");
+        if (copie === false) {
+          await ecrireProjetEspace(espace, projetId, nouveau);
+          return json({ ok: true, id: projetId, format, copie: false, editorUrl: lienEditeur(projetId) });
+        }
+        nouveau.titre = `${v.projet.titre} (${format})`.slice(0, 120);
+        const id = `p-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+        await ecrireProjetEspace(espace, id, nouveau);
+        return json({ ok: true, id, titre: nouveau.titre, format, copie: true, editorUrl: lienEditeur(id) });
       }),
   );
 

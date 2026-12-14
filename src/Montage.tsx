@@ -19,25 +19,70 @@ import { FPS, type Calque, type Couleurs, type ImageCle, type Plan, type Projet 
 
 const images = (secondes: number) => Math.max(1, Math.round(secondes * FPS));
 
-const Media: React.FC<{ plan: Plan }> = ({ plan }) => {
+const Media: React.FC<{ plan: Plan; couleurs: Couleurs }> = ({ plan, couleurs }) => {
   const frame = useCurrentFrame();
   const c = plan.contenu;
   if (c.type === "animation") return null;
   const zoom = c.zoom ? interpolate(frame, [0, images(plan.duree)], [1, 1.08]) : 1;
-  const style: React.CSSProperties = {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    transform: `scale(${zoom})`,
-    filter: c.noirEtBlanc ? "grayscale(1) contrast(1.1)" : undefined,
-  };
+  // Étape 11 : recadrage. Sans réglage, plein cadre centré comme avant.
+  // x et y décalent le sujet par rapport au centre, en %.
+  const recadrage = plan.recadrage ?? { fond: "plein" as const, x: 0, y: 0 };
+  const filtre = c.noirEtBlanc ? "grayscale(1) contrast(1.1)" : undefined;
+  const media = (style: React.CSSProperties, muet = false) =>
+    c.type === "video" ? (
+      <OffthreadVideo
+        src={c.src}
+        startFrom={images(c.debutSource)}
+        volume={muet ? 0 : c.volume}
+        playbackRate={c.vitesse}
+        style={style}
+      />
+    ) : (
+      <Img src={c.src} style={style} />
+    );
+
+  if (recadrage.fond === "plein") {
+    // Plein cadre recadré : l'image remplit tout, le sujet se déplace avec x et y.
+    return (
+      <AbsoluteFill style={{ backgroundColor: "black" }}>
+        {media({
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          objectPosition: `${50 + recadrage.x}% ${50 + recadrage.y}%`,
+          transform: `scale(${zoom})`,
+          filter: filtre,
+        })}
+      </AbsoluteFill>
+    );
+  }
+
+  // Fond flouté ou couleur unie : l'image entière reste visible, sujet au centre
+  // ou décalé avec x et y. Le fond flouté est la même image, agrandie et floutée,
+  // sans le son pour la vidéo.
   return (
-    <AbsoluteFill style={{ backgroundColor: "black" }}>
-      {c.type === "video" ? (
-        <OffthreadVideo src={c.src} startFrom={images(c.debutSource)} volume={c.volume} playbackRate={c.vitesse} style={style} />
-      ) : (
-        <Img src={c.src} style={style} />
-      )}
+    <AbsoluteFill style={{ backgroundColor: recadrage.fond === "couleur" ? couleurs.sombre : "black", overflow: "hidden" }}>
+      {recadrage.fond === "flou"
+        ? media(
+            {
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              transform: "scale(1.25)",
+              filter: `${filtre ? `${filtre} ` : ""}blur(48px) brightness(0.75)`,
+            },
+            true,
+          )
+        : null}
+      <AbsoluteFill style={{ transform: `translate(${recadrage.x}%, ${recadrage.y}%)` }}>
+        {media({
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          transform: `scale(${zoom})`,
+          filter: filtre,
+        })}
+      </AbsoluteFill>
     </AbsoluteFill>
   );
 };
@@ -139,7 +184,7 @@ const PlanVue: React.FC<{ plan: Plan; couleurs: Couleurs }> = ({ plan, couleurs 
     const { Composant } = ANIMATIONS[c.animation];
     return <Composant reglages={c.reglages} couleurs={couleurs} dureeImages={images(plan.duree)} />;
   }
-  return <Media plan={plan} />;
+  return <Media plan={plan} couleurs={couleurs} />;
 };
 
 const SousTitre: React.FC<{ texte: string }> = ({ texte }) => {
@@ -152,8 +197,11 @@ const SousTitre: React.FC<{ texte: string }> = ({ texte }) => {
       <div
         style={{
           position: "absolute",
-          // En 9:16, au-dessus des boutons de TikTok et d'Instagram.
-          top: vertical ? height * 0.8 : height * 0.86,
+          // Ancré en bas dans les deux formats (étape 11) : même sur plusieurs
+          // lignes, le texte ne sort jamais du cadre. En 9:16, la marge du bas
+          // laisse le sous-titre au-dessus des boutons de TikTok et d'Instagram.
+          bottom: vertical ? height * 0.13 : height * 0.06,
+          left: width * 0.08,
           width: width * 0.84,
           textAlign: "center",
           fontFamily: TEXTE,

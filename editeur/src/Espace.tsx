@@ -1,5 +1,9 @@
 // « Mon espace » sur l'accueil : place utilisée et fichiers envoyés, avec effacement.
+// Étape 11 : depuis une vidéo de l'espace, « Clips » crée un projet avec la vidéo
+// entière et l'ouvre, pour en faire des clips courts dans la feuille Projet.
 import { useEffect, useState } from "react";
+import type { Projet } from "../../src/projet";
+import { importerProjet } from "./projets";
 
 const API = "https://qtbkxxgaxzijyhjqyorc.supabase.co/functions/v1/montage-media";
 
@@ -19,7 +23,7 @@ const appeler = async <T,>(route: string, corps: unknown = {}): Promise<T> => {
 const mo = (o: number) => `${(o / 1048576).toFixed(o < 10485760 ? 1 : 0).replace(".", ",")} Mo`;
 const genre = (t: string) => (t.startsWith("video") ? "Vidéo" : t.startsWith("image") ? "Photo" : t.startsWith("audio") ? "Son" : "Fichier");
 
-export const Espace: React.FC = () => {
+export const Espace: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) => {
   const relie = localStorage.getItem("montage-appaire") === "1";
   const [fichiers, setFichiers] = useState<Fichier[] | null>(null);
   const [limite, setLimite] = useState(300 * 1048576);
@@ -37,6 +41,50 @@ export const Espace: React.FC = () => {
   useEffect(() => {
     if (relie) charger();
   }, [relie]);
+
+  const [occupe, setOccupe] = useState("");
+
+  /** Ouvre la vidéo entière comme projet, prête à découper en clips (étape 11). */
+  const faireDesClips = async (f: Fichier) => {
+    setOccupe(f.chemin);
+    setErreur("");
+    try {
+      const { url } = await appeler<{ url: string }>("lien", { chemin: f.chemin });
+      const infos = await new Promise<{ duree: number; largeur: number; hauteur: number }>((resoudre, rejeter) => {
+        const video = document.createElement("video");
+        video.preload = "metadata";
+        video.onloadedmetadata = () =>
+          resoudre({ duree: video.duration, largeur: video.videoWidth, hauteur: video.videoHeight });
+        video.onerror = () => rejeter(new Error("Cette vidéo n'a pas pu être lue sur ce téléphone."));
+        video.src = url;
+      });
+      if (!Number.isFinite(infos.duree) || infos.duree <= 0) throw new Error("La durée de cette vidéo n'a pas pu être lue.");
+      const projet: Projet = {
+        version: 1,
+        titre: "Vidéo longue à découper",
+        format: infos.hauteur > infos.largeur ? "9:16" : "16:9",
+        pack: "decryptage",
+        couleurs: { accent: "#1f3fe0", clair: "#efeeea", sombre: "#0b0d12" },
+        plans: [
+          {
+            id: Math.random().toString(36).slice(2, 9),
+            duree: Math.min(3600, Math.round(infos.duree * 10) / 10),
+            contenu: { type: "video", src: url, vitesse: 1, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
+            imagesCles: [],
+            transition: { type: "coupe", duree: 0.4 },
+            flouMouvement: false,
+          },
+        ],
+        calques: [],
+        reperes: [],
+      };
+      ouvrir(importerProjet(projet));
+    } catch (e) {
+      setErreur((e as Error).message);
+    } finally {
+      setOccupe("");
+    }
+  };
 
   if (!relie) return null;
   const utilise = (fichiers ?? []).reduce((t, f) => t + f.taille, 0);
@@ -68,6 +116,11 @@ export const Espace: React.FC = () => {
                   {mo(f.taille)} · {f.date ? new Date(f.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : ""}
                 </span>
               </span>
+              {f.type.startsWith("video") ? (
+                <button onClick={() => faireDesClips(f)} disabled={occupe === f.chemin}>
+                  {occupe === f.chemin ? "Ouverture…" : "Clips"}
+                </button>
+              ) : null}
               <button
                 className="effacer"
                 onClick={async () => {

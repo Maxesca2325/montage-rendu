@@ -22,6 +22,7 @@ import { Effets } from "./Effets";
 import { Controle } from "./Controle";
 import { SousTitresAuto } from "./SousTitresAuto";
 import { CoupesAuto } from "./CoupesAuto";
+import { ChangementFormat, Clips } from "./Clips";
 import { ExportDirect } from "./ExportDirect";
 import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
 import "./effets.css";
@@ -31,7 +32,7 @@ const ECHELLE_MIN = 12;
 const ECHELLE_MAX = 220;
 
 type Choix = { type: "plan" | "calque"; id: string } | null;
-type Feuille = null | "reglages" | "animations" | "media" | "son" | "projet";
+type Feuille = null | "reglages" | "animations" | "media" | "son" | "projet" | "format";
 
 const id = () => Math.random().toString(36).slice(2, 9);
 const arrondi = (n: number) => Math.round(n * 10) / 10;
@@ -82,13 +83,23 @@ export const App = () => {
     return () => window.removeEventListener("hashchange", suivre);
   }, []);
   if (!ouvert) return <Accueil ouvrir={(id) => (location.hash = `p=${id}`)} />;
-  return <Editeur key={ouvert} projetId={ouvert} retour={() => {
+  return (
+    <Editeur
+      key={ouvert}
+      projetId={ouvert}
+      retour={() => {
         history.replaceState(null, "", location.pathname + location.search);
         setOuvert(null);
-      }} />;
+      }}
+      ouvrirProjet={(id) => {
+        location.hash = `p=${id}`;
+        setOuvert(id);
+      }}
+    />
+  );
 };
 
-const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId, retour }) => {
+const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (id: string) => void }> = ({ projetId, retour, ouvrirProjet }) => {
   const [projet, setProjetBrut] = useState<Projet>(() => lireProjet(projetId)!);
   const projetRef = useRef(projet);
   projetRef.current = projet;
@@ -479,7 +490,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
         { icone: "media", libelle: "Média", action: () => setFeuille("media") },
         { icone: "texte", libelle: "Texte", action: ajouterSousTitre },
         { icone: "son", libelle: "Son", action: () => setFeuille("son") },
-        { icone: "format", libelle: projet.format === "9:16" ? "9:16" : "16:9", action: () => changer((p) => ({ ...p, format: p.format === "9:16" ? "16:9" : "9:16" })) },
+        { icone: "format", libelle: projet.format === "9:16" ? "9:16" : "16:9", action: () => setFeuille("format") },
       ];
 
   return (
@@ -575,7 +586,9 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
                   ? "Photo ou vidéo"
                   : feuille === "son"
                     ? "Son ou musique"
-                    : "Projet"
+                    : feuille === "format"
+                      ? "Format"
+                      : "Projet"
           }
           fermer={() => setFeuille(null)}
         >
@@ -634,9 +647,21 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
               ajouter={(src) => ajouterSon(src, null)}
             />
           ) : null}
+          {feuille === "format" ? (
+            <ChangementFormat projet={projet} changer={changer} ouvrirProjet={ouvrirProjet} />
+          ) : null}
           {feuille === "projet" ? (
             <div className="menu-projet">
               {verif.ok ? <Controle projet={verif.projet} /> : null}
+              <Clips
+                projet={projet}
+                ouvrirProjet={ouvrirProjet}
+                voir={(instant) => {
+                  setFeuille(null);
+                  aller(instant);
+                }}
+              />
+              <ChangementFormat projet={projet} changer={changer} ouvrirProjet={ouvrirProjet} />
               <CoupesAuto projet={projet} changer={changer} />
               <SousTitresAuto projet={projet} changer={changer} />
               {verif.ok ? <ExportDirect projet={verif.projet} verifOk={verif.ok} /> : null}

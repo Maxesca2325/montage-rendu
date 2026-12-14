@@ -145,7 +145,7 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
 
       {message ? <p className="erreur-envoi">{message}</p> : null}
 
-      <Espace />
+      <Espace ouvrir={ouvrir} />
 
       <h2 className="accueil-section">Mes projets</h2>
       {liste.length === 0 ? (
