@@ -34,6 +34,7 @@ import { BanqueSons } from "./BanqueSons";
 import { BanqueMedias } from "./BanqueMedias";
 import type { MediaBanque } from "../../src/banqueMedias";
 import { VoixOff, type VoixOffGeneree } from "./VoixOff";
+import { ReglagesSceneLibre } from "./SceneLibreReglages";
 import type { SonBanque } from "../../src/banqueSons";
 import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
 import "./effets.css";
@@ -1423,6 +1424,8 @@ const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: 
         </>
       ) : c.type === "3d" ? (
         <Reglages3D contenu={c} memoriser={memoriser} modifier={modifier} />
+      ) : c.type === "scene-libre" ? (
+        <ReglagesSceneLibre contenu={c} memoriser={memoriser} modifier={modifier} />
       ) : (
         <>
           <label>Lien du fichier</label>
