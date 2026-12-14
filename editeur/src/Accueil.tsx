@@ -3,6 +3,15 @@ import { Thumbnail } from "@remotion/player";
 import { Montage } from "../../src/Montage";
 import { FPS, dimensions, verifierProjet, type Projet } from "../../src/projet";
 import { Icone } from "./Icone";
+import "./accueil.css";
+
+const Trait: React.FC<{ d: string; taille?: number }> = ({ d, taille = 22 }) => (
+  <svg width={taille} height={taille} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+const PLUS = "M12 5v14M5 12h14";
+const IMPORTER = "M12 3v12M7 10l5 5 5-5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5";
 import {
   creerProjet,
   dupliquerProjet,
@@ -103,13 +112,13 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
       <header className="accueil-tete">
         <h1>Montage</h1>
         <button className="icone-seule" onClick={importer} aria-label="Importer un projet">
-          <Icone nom="importer" />
+          <Trait d={IMPORTER} />
         </button>
       </header>
 
       <button className="nouveau-projet" onClick={() => setNouveau(true)}>
         <span className="plus-rond">
-          <Icone nom="plus" taille={26} />
+          <Trait d={PLUS} taille={26} />
         </span>
         <span>
           <strong>Nouveau projet</strong>
