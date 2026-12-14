@@ -5,6 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
 import { COURBES } from "../src/regles";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
+import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibre";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -92,6 +93,14 @@ function resumePlan(plan: Plan): { titre: string; lignes: string[]; fond: string
       texte: "",
     };
   }
+  if (plan.contenu.type === "scene-libre") {
+    return {
+      titre: "Scène libre",
+      lignes: plan.contenu.elements.slice(0, 4).map((e) => `${e.type} ${e.texte || e.id}`),
+      fond: "",
+      texte: "",
+    };
+  }
   if (plan.contenu.type === "video") {
     return {
       titre: "Plan vidéo",
@@ -158,7 +167,7 @@ export async function rendreApercuPng(
   const info = planActif ? resumePlan(planActif) : { titre: "Projet vide", lignes: [], fond: sombre, texte: clair };
   const fondCouleur =
     info.fond ||
-    (planActif?.contenu.type === "3d"
+    (planActif?.contenu.type === "3d" || planActif?.contenu.type === "scene-libre"
       ? projet.couleurs[planActif.contenu.fond]
       : planActif?.contenu.type === "animation" && planActif.contenu.reglages?.fond === "clair"
         ? clair
@@ -186,17 +195,70 @@ export async function rendreApercuPng(
       </g>`
     : "";
 
+
+  // Étape 17 : aperçu réel d'une scène libre, éléments dessinés à l'instant
+  // demandé, pour que l'IA regarde son animation et la corrige.
+  const sceneSvg = planActif?.contenu.type === "scene-libre" ? (() => {
+    const k = w / 1080;
+    return elementsTries(planActif.contenu.elements).map((e) => {
+      const v = valeursElement(e.imagesCles, tDansPlan);
+      const cxE = ((e.x + v.x) / 100) * w;
+      const cyE = ((e.y + v.y) / 100) * h;
+      const op = v.opacite.toFixed(2);
+      const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${v.rotation}) scale(${v.echelle})`;
+      const clip = e.revelation ? ` clip-path="inset(0)" data-clip="${esc(clipRevelation(e.revelation.direction, progression(tDansPlan, e.revelation)))}"` : "";
+      if (e.type === "trace") {
+        const pts = e.points.map((pt) => ({ x: ((pt.x + v.x) / 100) * w, y: ((pt.y + v.y) / 100) * h }));
+        if (pts.length < 2) return "";
+        const L = longueurTrace(pts);
+        const pr = progression(tDansPlan, e.dessin);
+        return `<polyline points="${pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}" opacity="${op}"/>`;
+      }
+      if (e.type === "ligne" || e.type === "fleche") {
+        const { x2, y2 } = arriveeTrait(e);
+        const bx = ((x2 + v.x) / 100) * w;
+        const by = ((y2 + v.y) / 100) * h;
+        const L = Math.hypot(bx - cxE, by - cyE);
+        const pr = progression(tDansPlan, e.dessin);
+        const angle = Math.atan2(by - cyE, bx - cxE);
+        const pointe = 26 * k * Math.max(0.6, e.epaisseur / 8);
+        const p1 = `${(bx - pointe * Math.cos(angle - Math.PI / 7)).toFixed(1)},${(by - pointe * Math.sin(angle - Math.PI / 7)).toFixed(1)}`;
+        const p2 = `${(bx - pointe * Math.cos(angle + Math.PI / 7)).toFixed(1)},${(by - pointe * Math.sin(angle + Math.PI / 7)).toFixed(1)}`;
+        return `<g opacity="${op}"><line x1="${cxE.toFixed(1)}" y1="${cyE.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k).toFixed(1)}" stroke-linecap="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}"/>${e.type === "fleche" && pr > 0.98 ? `<polygon points="${bx.toFixed(1)},${by.toFixed(1)} ${p1} ${p2}" fill="${esc(e.couleur)}"/>` : ""}</g>`;
+      }
+      const lw = (e.largeur / 100) * w;
+      const lh = (e.hauteur / 100) * h;
+      if (e.type === "rectangle" || e.type === "cercle") {
+        const rx = e.type === "cercle" ? lw / 2 : e.rayon * k;
+        return `<g opacity="${op}" transform="${trans}"><rect x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${esc(e.couleur)}"/></g>`;
+      }
+      if (e.type === "image") {
+        return e.src ? `<g opacity="${op}" transform="${trans}"><image href="${esc(e.src)}" x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" preserveAspectRatio="xMidYMid slice"/></g>` : "";
+      }
+      const texteAffiche = e.type === "compteur" && e.compteur
+        ? texteCompteur(e.compteur, tDansPlan)
+        : e.texteMode === "aucun"
+          ? e.texte
+          : e.texteMode === "mot"
+            ? e.texte.split(/\s+/).slice(0, unitesVisibles(e.texte, "mot", e.texteDebut, e.textePas, tDansPlan)).join(" ")
+            : [...e.texte].slice(0, unitesVisibles(e.texte, "lettre", e.texteDebut, e.textePas, tDansPlan)).join("");
+      const lignes = texteAffiche.split("\n");
+      const taille = e.tailleTexte * k;
+      return `<g opacity="${op}" transform="${trans}">${lignes.map((l, i) => `<text x="0" y="${((i - (lignes.length - 1) / 2) * taille * 1.12).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${taille.toFixed(1)}" font-weight="${e.gras ? 800 : 400}" fill="${esc(e.couleur)}">${esc(l)}</text>`).join("")}</g>`;
+    }).join("");
+  })() : "";
+
   const guidesSvg = estVertical
     ? `<rect x="18" y="72" width="${w - 36}" height="${h - 210}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-dasharray="4 4"/>`
     : `<rect x="24" y="24" width="${w - 48}" height="${h - 48}" fill="none" stroke="rgba(255,255,255,0.15)" stroke-dasharray="4 4"/>`;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
   <rect width="${w}" height="${h}" fill="${esc(fondCouleur)}"/>
-  <g opacity="${tr.opacite.toFixed(2)}" transform="translate(${dx.toFixed(1)},${dy.toFixed(1)}) translate(${cx},${cy}) rotate(${tr.rotation.toFixed(1)}) scale(${tr.echelle.toFixed(2)}) translate(${-cx},${-cy})">
+  ${sceneSvg || `<g opacity="${tr.opacite.toFixed(2)}" transform="translate(${dx.toFixed(1)},${dy.toFixed(1)}) translate(${cx},${cy}) rotate(${tr.rotation.toFixed(1)}) scale(${tr.echelle.toFixed(2)}) translate(${-cx},${-cy})">
     <rect x="28" y="96" width="${w - 56}" height="4" rx="2" fill="${esc(accent)}"/>
     <text x="${cx}" y="${cy - 55}" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="${esc(accent)}">${esc(info.titre.toUpperCase())}</text>
     ${lignesSvg}
-  </g>
+  </g>`}
   ${guidesSvg}
   ${stSvg}
   <rect x="0" y="0" width="${w}" height="28" fill="rgba(0,0,0,0.45)"/>

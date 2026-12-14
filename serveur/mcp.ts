@@ -9,6 +9,7 @@ import {
   dureeTotale,
   schemaBrief,
   schemaContenu3D,
+  schemaContenuSceneLibre,
   schemaFondVert,
   schemaMasque,
   verifierProjet,
@@ -160,7 +161,7 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
     { name: "studio-montage", version: "1.0.0" },
     {
       instructions:
-        "Studio de montage vidéo de Max. Règle absolue : avant de créer une vidéo avec create_video, appelle brief_questions et pose à Max toutes les questions manquantes (ne jamais inventer de brief ni partir d'un exemple tout fait). Vérifie toujours le projet avec check_video et regarde au moins un aperçu avec render_frame avant export_video.",
+        "Studio de montage vidéo de Max. Règle absolue : avant de créer une vidéo avec create_video, appelle brief_questions et pose à Max toutes les questions manquantes (ne jamais inventer de brief ni partir d'un exemple tout fait). Vérifie toujours le projet avec check_video et regarde au moins un aperçu avec render_frame avant export_video. Pour une animation sur mesure, compose une scène libre avec add_free_scene : éléments texte, rectangle, cercle, ligne, fleche, image, trace et compteur, chacun avec ses images clés. Un mouvement a un but : guide le regard, révèle, compare ou fait avancer le récit. Durées courtes et lisibles sur téléphone, courbes entree pour arriver, sortie pour partir, standard pour déplacer. Après add_free_scene ou set_free_scene, regarde render_frame au milieu du plan et corrige avant de continuer.",
     },
   );
 
@@ -865,6 +866,98 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
           contenu,
           plansCount: apres.projet.plans.length,
           dureeTotale: dureeTotale(apres.projet),
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+
+  const DESCRIPTION_SCENE_LIBRE =
+    "Scène libre, étapes 15 à 17 : compose ta propre animation au lieu de choisir dans le catalogue. elements : liste d'éléments, chacun avec id unique et type parmi texte, rectangle, cercle, ligne, fleche, image, trace, compteur. x et y : centre en % du cadre, 50 et 50 au milieu. largeur et hauteur : taille en % du cadre. couleur au format #rrggbb. texte et tailleTexte (px sur 1080 de large) pour un texte. Pour ligne et fleche, x et y sont le départ, x2 et y2 l'arrivée, epaisseur le trait. Pour trace, points est la liste des points du tracé en % du cadre, par exemple une frontière ou un itinéraire. dessin { debut, duree, courbe } fait se dessiner un trait ou un tracé. revelation { direction, debut, duree } dévoile un élément depuis un bord. texteMode lettre ou mot, texteDebut et textePas font arriver un texte progressivement. compteur { de, a, debut, duree, decimales, prefixe, suffixe } anime un nombre. ordre règle l'empilement, plus grand par-dessus. imagesCles : liste de { t, x, y, echelle, rotation, opacite, courbe }, t en secondes depuis le début du plan, x et y décalages en % ajoutés à la position, courbe entree, sortie, standard ou lineaire. fond : sombre, clair ou accent. Après création, regarde render_frame au milieu du plan et corrige avec set_free_scene si besoin.";
+
+  server.registerTool(
+    "add_free_scene",
+    {
+      title: "Créer une animation libre composée par l'IA (étapes 15 à 17)",
+      description: DESCRIPTION_SCENE_LIBRE + " index : place du plan, par défaut à la fin. Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans Vercel.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        duree: z.number().positive().max(120).default(4),
+        fond: z.enum(FONDS_3D).default("sombre"),
+        elements: z.array(z.record(z.string(), z.unknown())).min(1).max(120),
+        index: z.number().int().min(0).optional(),
+      },
+    },
+    async ({ projetId, duree, fond, elements, index }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const contenu = schemaContenuSceneLibre.parse({ type: "scene-libre", fond, elements });
+        const plan: Plan = {
+          id: `libre-${randomUUID().slice(0, 6)}`,
+          duree,
+          contenu,
+          imagesCles: [],
+          transition: { type: "coupe", duree: 0.4 },
+          flouMouvement: false,
+        };
+        if (index !== undefined && index <= v.projet.plans.length) v.projet.plans.splice(index, 0, plan);
+        else v.projet.plans.push(plan);
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après ajout : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        const debutPlan = apres.projet.plans.slice(0, apres.projet.plans.findIndex((p) => p.id === plan.id)).reduce((t, p) => t + p.duree, 0);
+        return json({
+          ok: true,
+          planId: plan.id,
+          elements: contenu.elements.length,
+          debutPlan,
+          apercuA: Number((debutPlan + duree / 2).toFixed(2)),
+          suite: "Regarde render_frame à apercuA secondes, puis corrige avec set_free_scene si besoin.",
+          dureeTotale: dureeTotale(apres.projet),
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "set_free_scene",
+    {
+      title: "Corriger une scène libre (étape 17)",
+      description: DESCRIPTION_SCENE_LIBRE + " Remplace les éléments du plan scene-libre désigné par planId, et son fond si donné. Utilise-le après avoir regardé render_frame, pour corriger positions, textes, couleurs et mouvements sans recréer le plan.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        planId: z.string().min(1),
+        fond: z.enum(FONDS_3D).optional(),
+        elements: z.array(z.record(z.string(), z.unknown())).min(1).max(120),
+      },
+    },
+    async ({ projetId, planId, fond, elements }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const plan = v.projet.plans.find((p) => p.id === planId);
+        if (!plan) return fail("Plan introuvable.");
+        if (plan.contenu.type !== "scene-libre") return fail("Ce plan n'est pas une scène libre.");
+        plan.contenu = schemaContenuSceneLibre.parse({
+          type: "scene-libre",
+          fond: fond ?? plan.contenu.fond,
+          elements,
+        });
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après correction : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        const debutPlan = apres.projet.plans.slice(0, apres.projet.plans.findIndex((p) => p.id === planId)).reduce((t, p) => t + p.duree, 0);
+        return json({
+          ok: true,
+          planId,
+          elements: elements.length,
+          apercuA: Number((debutPlan + plan.duree / 2).toFixed(2)),
+          suite: "Regarde render_frame à apercuA secondes pour vérifier la correction.",
           editorUrl: lienEditeur(projetId),
         });
       }),
