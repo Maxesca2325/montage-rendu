@@ -1,0 +1,83 @@
+:root {
+  color-scheme: dark;
+  --fond: #0b0d12;
+  --panneau: #151923;
+  --panneau-2: #1d2230;
+  --ligne: #2a3142;
+  --texte: #eef0f5;
+  --discret: #9aa3b5;
+  --accent: #3d5cff;
+  --danger: #ff5a5f;
+  --anim: #3d5cff;
+  --media: #1fa37a;
+  --sous-titre: #d49b1f;
+  --son: #a05ad4;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; background: var(--fond); color: var(--texte); }
+body {
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  background: var(--panneau-2); border: 1px solid var(--ligne); border-radius: 10px;
+  padding: 8px 12px; min-height: 40px; cursor: pointer;
+}
+button.principal { background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+button.danger { color: var(--danger); }
+button.actif { background: var(--accent); border-color: var(--accent); color: white; }
+button:disabled { opacity: 0.4; }
+input, select, textarea {
+  width: 100%; background: var(--fond); border: 1px solid var(--ligne); border-radius: 10px;
+  padding: 9px 11px; min-height: 42px;
+}
+textarea { min-height: 84px; resize: vertical; }
+label { display: block; font-size: 13px; color: var(--discret); margin: 10px 0 4px; }
+
+.app { max-width: 1100px; margin: 0 auto; padding: 10px 12px 40px; display: grid; gap: 12px; }
+@media (min-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+  .colonne-droite { position: sticky; top: 10px; }
+}
+.barre { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.barre .titre { flex: 1 1 180px; font-weight: 600; }
+.groupe { display: inline-flex; border: 1px solid var(--ligne); border-radius: 10px; overflow: hidden; }
+.groupe button { border: 0; border-radius: 0; }
+
+.scene { background: #000; border-radius: 14px; overflow: hidden; display: flex; justify-content: center; }
+.erreurs { background: #3a1416; border: 1px solid #6b2226; border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+
+.panneau { background: var(--panneau); border: 1px solid var(--ligne); border-radius: 14px; padding: 12px; }
+.panneau h2 { font-size: 15px; margin: 0 0 6px; }
+.discret { color: var(--discret); font-size: 13px; }
+
+.timeline { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.timeline-contenu { position: relative; }
+.regle { position: relative; height: 22px; border-bottom: 1px solid var(--ligne); cursor: pointer; }
+.graduation { position: absolute; top: 0; font-size: 11px; color: var(--discret); padding-left: 3px; border-left: 1px solid var(--ligne); height: 22px; }
+.piste { position: relative; height: 58px; margin-top: 6px; }
+.piste-nom { position: sticky; left: 0; font-size: 11px; color: var(--discret); z-index: 2; }
+.bloc {
+  position: absolute; top: 14px; height: 42px; border-radius: 8px; padding: 4px 7px;
+  font-size: 12px; line-height: 1.2; color: white; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  border: 2px solid transparent; cursor: pointer;
+}
+.bloc small { display: block; opacity: 0.8; font-size: 11px; }
+.bloc.animation { background: var(--anim); }
+.bloc.image, .bloc.video { background: var(--media); }
+.bloc.sous-titre { background: var(--sous-titre); }
+.bloc.son { background: var(--son); }
+.bloc.choisi { border-color: white; box-shadow: 0 0 0 2px rgba(255,255,255,0.25); }
+.tete-lecture { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff4d4d; pointer-events: none; z-index: 3; }
+
+.liste-animations { display: grid; gap: 8px; }
+.liste-animations button { text-align: left; }
+.liste-animations button span { display: block; color: var(--discret); font-size: 12px; font-weight: 400; }
+.ligne-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pas { display: flex; gap: 6px; align-items: center; }
+.pas input { text-align: center; }
+.pas button { min-width: 48px; }
+.coche { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.coche input { width: auto; min-height: auto; }
