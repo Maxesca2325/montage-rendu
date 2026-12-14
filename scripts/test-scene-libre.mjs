@@ -1,6 +1,6 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, aplatirElements, arriveeTrait, clipRevelation, compterElements, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibreLogique.ts";
+import { COURBES_LIBRES, appliquerCamera, aplatirElements, arriveeTrait, clipRevelation, compterElements, elementsTries, facteurProfondeur, longueurTrace, progression, sceneAplatie, texteCompteur, unitesVisibles, valeursCamera, valeursElement } from "../src/sceneLibreLogique.ts";
 import { verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 
@@ -175,6 +175,118 @@ if (ok20.ok) {
   const etiqDebut = plat(els, "etiquette", 0.6, 9 / 16);
   const etiqFin = plat(els, "etiquette", 3, 9 / 16);
   verifier("l'étiquette suit son parent", etiqFin.x - etiqDebut.x > 40);
+}
+
+// Étape 21 : caméra de scène et parallaxe.
+const clesCam = [
+  { t: 0, x: 0, y: 0, zoom: 1, rotation: 0, courbe: "lineaire" },
+  { t: 2, x: 20, y: 10, zoom: 4, rotation: 30, courbe: "lineaire" },
+];
+verifier("caméra sans clé : neutre", valeursCamera([], 1).zoom === 1 && valeursCamera([], 1).x === 0);
+verifier("caméra avant la première clé", valeursCamera(clesCam, -1).zoom === 1);
+verifier("caméra après la dernière clé", valeursCamera(clesCam, 9).x === 20 && valeursCamera(clesCam, 9).zoom === 4);
+const camMilieu = valeursCamera(clesCam, 1);
+verifier("caméra au milieu : centre et rotation à moitié", proche(camMilieu.x, 10) && proche(camMilieu.y, 5) && proche(camMilieu.rotation, 15));
+verifier("zoom géométrique : de 1 vers 4, milieu 2", proche(camMilieu.zoom, 2, 1e-9));
+verifier("facteur profondeur : -2 collé, -1 moitié, 0 normal, 1 premier plan",
+  facteurProfondeur(-2) === 0 && facteurProfondeur(-1) === 0.5 && facteurProfondeur(0) === 1 && facteurProfondeur(1) === 1.5);
+verifier("facteur profondeur borné", facteurProfondeur(-9) === 0 && facteurProfondeur(9) === 3);
+
+const platCam = (elements, camera, id, t = 0, rapport = 1) =>
+  sceneAplatie(elements, camera, t, rapport).find((e) => e.element.id === id);
+const camFixe = { imagesCles: [{ t: 0, x: 10, y: 0, zoom: 2, rotation: 0, courbe: "lineaire" }] };
+
+// Sans caméra : inchangé, comme avant l'étape 21.
+verifier("sans caméra, scène inchangée", platCam([base("a", { x: 70, y: 50 })], undefined, "a").x === 70);
+verifier("caméra sans image clé, scène inchangée",
+  platCam([base("a", { x: 70, y: 50 })], { imagesCles: [] }, "a").x === 70);
+// Caméra au repos : inchangé, quelle que soit la profondeur.
+const camRepos = { imagesCles: [{ t: 0, x: 0, y: 0, zoom: 1, rotation: 0, courbe: "lineaire" }] };
+verifier("caméra au repos, premier plan inchangé",
+  platCam([base("a", { x: 70, y: 40, profondeur: 2 })], camRepos, "a").x === 70);
+// Zoom 2 vers un centre visé à 60 : le point visé vient au centre du cadre,
+// un point au centre du cadre part à gauche, échelle doublée.
+const vise = platCam([base("a", { x: 60, y: 50 })], camFixe, "a");
+verifier("le point visé vient au centre", proche(vise.x, 50) && proche(vise.y, 50) && vise.echelle === 2);
+verifier("le centre du cadre glisse sous le zoom", platCam([base("a", { x: 50, y: 50 })], camFixe, "a").x === 30);
+// Déplacement seul, zoom 1 : la scène glisse en sens inverse du centre visé.
+const camPan = { imagesCles: [{ t: 0, x: 20, y: -10, zoom: 1, rotation: 0, courbe: "lineaire" }] };
+const glisse = platCam([base("a", { x: 50, y: 50 })], camPan, "a");
+verifier("déplacement caméra : scène en sens inverse", glisse.x === 30 && glisse.y === 60 && glisse.echelle === 1);
+// Rotation caméra 90 : la scène tourne en sens inverse autour du centre.
+const camRot = { imagesCles: [{ t: 0, x: 0, y: 0, zoom: 1, rotation: 90, courbe: "lineaire" }] };
+const tourne = platCam([base("a", { x: 70, y: 50 })], camRot, "a");
+verifier("rotation caméra inverse à l'écran", proche(tourne.x, 50, 1e-9) && proche(tourne.y, 30, 1e-9) && tourne.rotation === -90);
+
+// Parallaxe : même déplacement, le premier plan traverse plus, le fond moins,
+// le titre collé ne bouge pas.
+const plans = [
+  base("fond", { x: 50, y: 50, profondeur: -1 }),
+  base("normal", { x: 50, y: 50, profondeur: 0 }),
+  base("avant", { x: 50, y: 50, profondeur: 1 }),
+  base("titre", { x: 50, y: 20, profondeur: -2 }),
+];
+verifier("parallaxe fond : moitié du déplacement", platCam(plans, camPan, "fond").x === 40);
+verifier("parallaxe normal : déplacement entier", platCam(plans, camPan, "normal").x === 30);
+verifier("parallaxe premier plan : déplacement renforcé", platCam(plans, camPan, "avant").x === 20);
+const titreColle = platCam(plans, camFixe, "titre");
+verifier("profondeur -2 : collé à l'écran sous zoom", titreColle.x === 50 && titreColle.y === 20 && titreColle.echelle === 1);
+// Parallaxe zoom : le premier plan grossit plus fort que le plan normal.
+const zoomAvant = platCam(plans, { imagesCles: [{ t: 0, x: 0, y: 0, zoom: 2, rotation: 0, courbe: "lineaire" }] }, "avant");
+verifier("parallaxe zoom premier plan", proche(zoomAvant.echelle, Math.pow(2, 1.5), 1e-9));
+// Profondeur héritée : groupe et parent ajoutent la leur à l'enfant.
+const groupeProfond = [base("g", { type: "groupe", x: 50, y: 50, profondeur: 1, enfants: [base("dedans", { x: 0, y: 0 })] })];
+verifier("profondeur du groupe héritée", platCam(groupeProfond, camPan, "dedans").x === 20);
+const parentProfond = [base("p", { x: 50, y: 50, profondeur: -1 }), base("e", { parent: "p", x: 0, y: 0 })];
+verifier("profondeur du parent héritée", platCam(parentProfond, camPan, "e").x === 40);
+// Flèche et tracé suivent la caméra, arrivée et points compris.
+const flecheCam = platCam([base("f", { type: "fleche", x: 40, y: 50, x2: 60, y2: 50 })], camFixe, "f");
+verifier("flèche sous caméra, arrivée suivie", flecheCam.x === 10 && flecheCam.x2 === 50);
+const traceCam = platCam([base("tr", { type: "trace", points: [{ x: 60, y: 50 }, { x: 70, y: 50 }] })], camFixe, "tr");
+verifier("points du tracé sous caméra", traceCam.points[0].x === 50 && traceCam.points[1].x === 70);
+// appliquerCamera sans caméra rend la même liste.
+const sansCam = aplatirElements(plans, 0, 1);
+verifier("appliquerCamera sans caméra : même liste", appliquerCamera(sansCam, undefined, 0, 1) === sansCam);
+
+// Schéma : caméra valide, zoom refusé hors bornes, profondeur refusée hors bornes,
+// ancien projet sans caméra toujours valide.
+const projetCam = (contenu) => ({ version: 1, titre: "Test", format: "9:16", plans: [{ id: "p1", duree: 3, contenu }], calques: [] });
+verifier("caméra valide acceptée", verifierProjet(projetCam({
+  type: "scene-libre", fond: "sombre",
+  elements: [{ id: "a", type: "cercle", profondeur: 1 }],
+  camera: { imagesCles: [{ t: 0, zoom: 1 }, { t: 2, x: 10, zoom: 2 }] },
+})).ok);
+verifier("zoom caméra hors bornes refusé", !verifierProjet(projetCam({
+  type: "scene-libre", elements: [{ id: "a", type: "cercle" }],
+  camera: { imagesCles: [{ t: 0, zoom: 20 }] },
+})).ok);
+verifier("profondeur hors bornes refusée", !verifierProjet(projetCam({
+  type: "scene-libre", elements: [{ id: "a", type: "cercle", profondeur: 5 }],
+})).ok);
+const ancien = verifierProjet(projetScene([{ id: "a", type: "cercle" }]));
+verifier("ancien projet sans caméra valide, profondeur 0 par défaut",
+  ancien.ok && ancien.projet.plans[0].contenu.camera === undefined && ancien.projet.plans[0].contenu.elements[0].profondeur === 0);
+
+// Exemple de l'étape 21 : valide, la caméra zoome vraiment, le titre reste collé,
+// l'avant-plan traverse plus que la carte.
+const exemple21 = JSON.parse(readFileSync(new URL("../projets/exemple-camera-scene-libre.json", import.meta.url), "utf8"));
+const ok21 = verifierProjet(exemple21);
+verifier("exemple caméra valide", ok21.ok, ok21.ok ? "" : ok21.erreurs.join(" ; "));
+if (ok21.ok) {
+  const c21 = ok21.projet.plans[0].contenu;
+  const titre0 = platCam(c21.elements, c21.camera, "titre", 0, 9 / 16);
+  const titreZoom = platCam(c21.elements, c21.camera, "titre", 2.6, 9 / 16);
+  verifier("titre collé pendant le zoom", titreZoom.x === titre0.x && titreZoom.y === titre0.y && titreZoom.echelle === titre0.echelle);
+  const verdun0 = platCam(c21.elements, c21.camera, "verdun", 0, 9 / 16);
+  const verdunZoom = platCam(c21.elements, c21.camera, "verdun", 2.6, 9 / 16);
+  verifier("la carte zoome vers Verdun", verdunZoom.echelle > verdun0.echelle * 1.8 && Math.abs(verdunZoom.x - 50) < Math.abs(verdun0.x - 50));
+  const avant0 = platCam(c21.elements, c21.camera, "avant-plan-gauche", 0, 9 / 16);
+  const avantZoom = platCam(c21.elements, c21.camera, "avant-plan-gauche", 2.6, 9 / 16);
+  verifier("avant-plan traverse plus que la carte",
+    Math.abs(avantZoom.x - avant0.x) > Math.abs(verdunZoom.x - verdun0.x));
+  const fondZoom = platCam(c21.elements, c21.camera, "fond-1", 2.6, 9 / 16);
+  const fond0 = platCam(c21.elements, c21.camera, "fond-1", 0, 9 / 16);
+  verifier("fond bouge moins que la carte", fondZoom.echelle < verdunZoom.echelle && fond0.echelle === 1);
 }
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe");

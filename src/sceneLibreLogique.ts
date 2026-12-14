@@ -2,7 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
-import type { ElementLibre, ImageCle } from "./projet";
+import type { CameraScene, ElementLibre, ImageCle, ImageCleCamera } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -155,9 +155,12 @@ export type ElementAplati = {
   echelle: number;
   rotation: number;
   opacite: number;
+  // Étape 21 : profondeur de parallaxe, celle de l'élément plus celle de
+  // son groupe ou de son parent. 0 : plan normal.
+  profondeur: number;
 };
 
-type Transforme = { x: number; y: number; echelle: number; rotation: number; opacite: number };
+type Transforme = { x: number; y: number; echelle: number; rotation: number; opacite: number; profondeur: number };
 
 // Tourne et met à l'échelle un décalage en %, puis le pose sur un centre.
 const poser = (
@@ -200,6 +203,7 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           echelle: tp.echelle * v.echelle,
           rotation: tp.rotation + v.rotation,
           opacite: tp.opacite * v.opacite,
+          profondeur: tp.profondeur + (e.profondeur ?? 0),
         };
       } else if (ancetre) {
         const centre = poser(ancetre, { x: e.x + v.x, y: e.y + v.y }, ancetre.rotation, ancetre.echelle, rapport);
@@ -208,9 +212,10 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           echelle: ancetre.echelle * v.echelle,
           rotation: ancetre.rotation + v.rotation,
           opacite: ancetre.opacite * v.opacite,
+          profondeur: ancetre.profondeur + (e.profondeur ?? 0),
         };
       } else {
-        tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite };
+        tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite, profondeur: e.profondeur ?? 0 };
       }
       memo.set(e.id, tr);
       return tr;
@@ -254,6 +259,7 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           echelle: tr.echelle,
           rotation: tr.rotation,
           opacite: tr.opacite,
+          profondeur: tr.profondeur,
         },
         chemin: monChemin,
         rang: rang++,
@@ -275,6 +281,94 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
     })
     .map(({ plat }) => plat);
 };
+
+// Étape 21 : caméra de scène. Zoom, déplacement et rotation de toute la
+// scène libre, avec images clés, plus la parallaxe par profondeur.
+//
+// La caméra vise un centre (50 + x, 50 + y en % du cadre) avec un zoom et
+// une rotation. Un élément de profondeur 0 bouge exactement comme la scène.
+// La profondeur règle la force du mouvement de caméra pour cet élément :
+// facteur 1 + profondeur / 2. Profondeur 1 : facteur 1,5, le premier plan
+// traverse plus vite. Profondeur -1 : facteur 0,5, le fond bouge moins.
+// Profondeur -2 : facteur 0, collé à l'écran. Caméra au repos (x 0, y 0,
+// zoom 1, rotation 0), la scène est inchangée, quelle que soit la
+// profondeur : on compose donc la scène comme avant, puis on filme.
+
+export type ValeursCamera = { x: number; y: number; zoom: number; rotation: number };
+
+const CAMERA_NEUTRE: ValeursCamera = { x: 0, y: 0, zoom: 1, rotation: 0 };
+
+/** Valeurs de la caméra à l'instant t, en secondes depuis le début du plan. */
+export const valeursCamera = (cles: ImageCleCamera[], t: number): ValeursCamera => {
+  if (!cles.length) return { ...CAMERA_NEUTRE };
+  const triees = [...cles].sort((a, b) => a.t - b.t);
+  const pick = (k: ImageCleCamera): ValeursCamera => ({ x: k.x, y: k.y, zoom: k.zoom, rotation: k.rotation });
+  if (t <= triees[0].t) return pick(triees[0]);
+  const derniere = triees[triees.length - 1];
+  if (t >= derniere.t) return pick(derniere);
+  const i = triees.findIndex((k) => k.t > t);
+  const a = triees[i - 1];
+  const b = triees[i];
+  const p = COURBES_LIBRES[b.courbe]((t - a.t) / Math.max(1e-6, b.t - a.t));
+  return {
+    x: a.x + (b.x - a.x) * p,
+    y: a.y + (b.y - a.y) * p,
+    // Zoom en progression géométrique : de 1 vers 4, le milieu vaut 2,
+    // la vitesse de zoom paraît régulière à l'œil.
+    zoom: Math.exp(Math.log(Math.max(0.01, a.zoom)) + (Math.log(Math.max(0.01, b.zoom)) - Math.log(Math.max(0.01, a.zoom))) * p),
+    rotation: a.rotation + (b.rotation - a.rotation) * p,
+  };
+};
+
+/** Force du mouvement de caméra pour une profondeur. 0 donne 1, -2 donne 0. */
+export const facteurProfondeur = (profondeur: number): number =>
+  Math.min(3, Math.max(0, 1 + (profondeur ?? 0) / 2));
+
+/**
+ * Applique la caméra aux éléments aplatis. Sans caméra ou sans image clé,
+ * les éléments reviennent inchangés, comme avant l'étape 21.
+ */
+export const appliquerCamera = (
+  plats: ElementAplati[],
+  camera: CameraScene | undefined,
+  t: number,
+  rapport = 9 / 16,
+): ElementAplati[] => {
+  if (!camera || !camera.imagesCles.length) return plats;
+  const cam = valeursCamera(camera.imagesCles, t);
+  return plats.map((plat) => {
+    const f = facteurProfondeur(plat.profondeur);
+    if (f === 0) return plat;
+    const zoom = Math.pow(Math.max(0.01, cam.zoom), f);
+    const centreVise = { x: 50 + cam.x * f, y: 50 + cam.y * f };
+    const rotation = -cam.rotation * f;
+    const point = (px: number, py: number) =>
+      poser({ x: 50, y: 50 }, { x: px - centreVise.x, y: py - centreVise.y }, rotation, zoom, rapport);
+    const centre = point(plat.x, plat.y);
+    const fin = point(plat.x2, plat.y2);
+    return {
+      ...plat,
+      x: centre.x,
+      y: centre.y,
+      x2: fin.x,
+      y2: fin.y,
+      points: plat.points.map((pt) => point(pt.x, pt.y)),
+      echelle: plat.echelle * zoom,
+      rotation: plat.rotation + rotation,
+    };
+  });
+};
+
+/**
+ * Scène prête à dessiner : aplatissement (parentage, groupes) puis caméra.
+ * Le rendu Remotion et l'aperçu serveur passent par ici, donc même image.
+ */
+export const sceneAplatie = (
+  elements: ElementLibre[],
+  camera: CameraScene | undefined,
+  t: number,
+  rapport = 9 / 16,
+): ElementAplati[] => appliquerCamera(aplatirElements(elements, t, rapport), camera, t, rapport);
 
 /** Nombre total d'éléments, enfants des groupes compris. */
 export const compterElements = (elements: ElementLibre[]): number =>

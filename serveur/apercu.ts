@@ -3,10 +3,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
-import { COURBES } from "../src/regles";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
-import { aplatirElements, clipRevelation, longueurTrace, progression, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
+import { COURBES_LIBRES, clipRevelation, longueurTrace, progression, sceneAplatie, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -50,7 +49,7 @@ function interpoler(cles: ImageCle[], tPlan: number) {
     if (tPlan >= a.t && tPlan <= b.t) {
       const span = b.t - a.t || 1;
       const brut = Math.max(0, Math.min(1, (tPlan - a.t) / span));
-      const fn = COURBES[b.courbe ?? "standard"] ?? COURBES.standard;
+      const fn = COURBES_LIBRES[b.courbe ?? "standard"] ?? COURBES_LIBRES.standard;
       const k = fn(brut);
       const lerp = (u: number, v: number) => u + (v - u) * k;
       return {
@@ -203,7 +202,9 @@ export async function rendreApercuPng(
     const k = w / 1080;
     // Étape 20 : même aplatissement que le rendu Remotion, parentage et
     // groupes compris, pour que l'aperçu montre la vraie image.
-    return aplatirElements(planActif.contenu.elements, tDansPlan, w / h).map((plat) => {
+    // Étape 21 : la caméra de scène et la parallaxe passent par le même
+    // sceneAplatie que le rendu, donc même cadrage dans render_frame.
+    return sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h).map((plat) => {
       const e = plat.element;
       const cxE = (plat.x / 100) * w;
       const cyE = (plat.y / 100) * h;

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FONDS_3D, type ContenuSceneLibre, type ElementLibre, type Fond3D, type Plan } from "../../src/projet";
+import { COURBES_NOMS, FONDS_3D, type ContenuSceneLibre, type ElementLibre, type Fond3D, type ImageCleCamera, type Plan } from "../../src/projet";
 import { Curseur } from "./Effets";
 
 // Étape 18 : retouche d'une scène libre dans l'éditeur. Liste des éléments,
@@ -9,6 +9,10 @@ import { Curseur } from "./Effets";
 // Étape 20 : la liste montre les groupes et leurs enfants en retrait, et qui
 // suit qui. On peut choisir un parent, mettre l'élément choisi dans un
 // groupe, le sortir de son groupe, et régler un groupe d'un bloc.
+// Étape 21 : caméra de scène. On ajoute une caméra, on règle ses images
+// clés une par une (zoom, centre visé, rotation, courbe), et la profondeur
+// de chaque élément pour la parallaxe. Les images clés des éléments et de
+// la caméra restent intactes : on règle des valeurs, on ne casse rien.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -80,9 +84,17 @@ const nouvelElementTexte = (id: string, ordre: number): ElementLibre => ({
   texteDebut: 0,
   textePas: 0.06,
   ordre,
+  profondeur: 0,
   imagesCles: [],
   enfants: [],
 });
+
+const NOMS_COURBES: Record<ImageCleCamera["courbe"], string> = {
+  entree: "Entrée douce",
+  sortie: "Sortie douce",
+  standard: "Standard",
+  lineaire: "Régulière",
+};
 
 export const ReglagesSceneLibre: React.FC<{
   contenu: ContenuSceneLibre;
@@ -105,6 +117,59 @@ export const ReglagesSceneLibre: React.FC<{
       const cible = trouver(p.contenu.elements, element.id);
       if (cible) Object.assign(cible, patch);
     });
+  };
+
+  // Étape 21 : caméra de scène, réglée image clé par image clé.
+  const clesCamera = c.camera?.imagesCles ?? [];
+  const [cleChoisie, setCleChoisie] = useState(0);
+  const indexCle = Math.min(cleChoisie, Math.max(0, clesCamera.length - 1));
+  const cleCamera = clesCamera[indexCle];
+
+  const changerCamera = (patch: Partial<ImageCleCamera>) => {
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre" || !p.contenu.camera) return;
+      const cible = p.contenu.camera.imagesCles[indexCle];
+      if (cible) Object.assign(cible, patch);
+    });
+  };
+
+  const ajouterCamera = () => {
+    memoriser();
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      p.contenu.camera = { imagesCles: [{ t: 0, x: 0, y: 0, zoom: 1, rotation: 0, courbe: "standard" }] };
+    });
+    setCleChoisie(0);
+  };
+
+  const ajouterCleCamera = () => {
+    memoriser();
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre" || !p.contenu.camera) return;
+      const cles = p.contenu.camera.imagesCles;
+      const derniere = cles[cles.length - 1];
+      cles.push({ ...(derniere ?? { x: 0, y: 0, zoom: 1, rotation: 0, courbe: "standard" as const }), t: (derniere?.t ?? 0) + 1 });
+      cles.sort((a, b) => a.t - b.t);
+    });
+    setCleChoisie(clesCamera.length);
+  };
+
+  const retirerCleCamera = () => {
+    if (clesCamera.length < 2) return;
+    memoriser();
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre" || !p.contenu.camera) return;
+      p.contenu.camera.imagesCles.splice(indexCle, 1);
+    });
+    setCleChoisie(0);
+  };
+
+  const retirerCamera = () => {
+    memoriser();
+    modifier((p) => {
+      if (p.contenu.type === "scene-libre") p.contenu.camera = undefined;
+    });
+    setCleChoisie(0);
   };
 
   const ajouterTexte = () => {
@@ -260,6 +325,62 @@ export const ReglagesSceneLibre: React.FC<{
         ))}
       </div>
 
+      <label>Caméra de la scène</label>
+      {!c.camera ? (
+        <>
+          <div className="puces">
+            <button onClick={ajouterCamera}>Ajouter une caméra</button>
+          </div>
+          <p className="discret">
+            Sans caméra, la vue est fixe. Avec une caméra, tu zoomes, tu te déplaces et tu tournes sur toute
+            la scène, avec des images clés. La profondeur de chaque élément règle la parallaxe.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="puces">
+            {clesCamera.map((cle, i) => (
+              <button key={i} className={i === indexCle ? "actif" : ""} onClick={() => setCleChoisie(i)}>
+                {String(cle.t).replace(".", ",")} s · zoom {String(cle.zoom).replace(".", ",")}
+              </button>
+            ))}
+            <button onClick={ajouterCleCamera}>+ Image clé</button>
+          </div>
+          {cleCamera ? (
+            <>
+              <Curseur libelle="Moment (s)" valeur={cleCamera.t} min={0} max={30} pas={0.1} memoriser={memoriser} changer={(v) => changerCamera({ t: Math.round(v * 10) / 10 })} />
+              <Curseur libelle="Zoom caméra" valeur={cleCamera.zoom} min={0.5} max={4} pas={0.05} memoriser={memoriser} changer={(v) => changerCamera({ zoom: v })} />
+              <Curseur libelle="Centre visé, gauche droite (%)" valeur={cleCamera.x} min={-60} max={60} pas={1} memoriser={memoriser} changer={(v) => changerCamera({ x: v })} />
+              <Curseur libelle="Centre visé, haut bas (%)" valeur={cleCamera.y} min={-60} max={60} pas={1} memoriser={memoriser} changer={(v) => changerCamera({ y: v })} />
+              <Curseur libelle="Rotation caméra (°)" valeur={cleCamera.rotation} min={-45} max={45} pas={1} memoriser={memoriser} changer={(v) => changerCamera({ rotation: v })} />
+              <label>Vitesse pour arriver à cette image</label>
+              <div className="puces">
+                {COURBES_NOMS.map((courbe) => (
+                  <button
+                    key={courbe}
+                    className={cleCamera.courbe === courbe ? "actif" : ""}
+                    onClick={() => {
+                      memoriser();
+                      changerCamera({ courbe });
+                    }}
+                  >
+                    {NOMS_COURBES[courbe]}
+                  </button>
+                ))}
+              </div>
+              <p className="discret">
+                Une image clé au début, une à la fin : la caméra voyage entre les deux. Centre visé positif
+                vers la droite fait glisser la scène vers la gauche.
+              </p>
+              <div className="puces">
+                {clesCamera.length > 1 ? <button onClick={retirerCleCamera}>Retirer cette image clé</button> : null}
+                <button className="danger" onClick={retirerCamera}>Retirer la caméra</button>
+              </div>
+            </>
+          ) : null}
+        </>
+      )}
+
       <label>Éléments de la scène ({entrees.length})</label>
       <div className="puces">
         {entrees.map(({ element: e, profondeur }) => (
@@ -354,6 +475,12 @@ export const ReglagesSceneLibre: React.FC<{
             <Curseur libelle="Épaisseur du trait" valeur={element.epaisseur} min={2} max={40} pas={1} memoriser={memoriser} changer={(v) => changerElement({ epaisseur: v })} />
           ) : null}
           <Curseur libelle="Ordre d'empilement" valeur={element.ordre} min={-10} max={20} pas={1} memoriser={memoriser} changer={(v) => changerElement({ ordre: Math.round(v) })} />
+          <Curseur libelle="Profondeur, parallaxe caméra" valeur={element.profondeur ?? 0} min={-2} max={2} pas={0.25} memoriser={memoriser} changer={(v) => changerElement({ profondeur: v })} />
+          <p className="discret">
+            Profondeur 0 : plan normal. 1 : premier plan, bouge plus fort quand la caméra se déplace. -1 :
+            fond, bouge moins. -2 : collé à l'écran, parfait pour un titre fixe pendant un zoom. Sans
+            caméra, elle ne change rien.
+          </p>
 
           <label>Suit un autre élément (parent)</label>
           <div className="puces">

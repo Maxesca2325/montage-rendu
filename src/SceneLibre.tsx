@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
 import { TEXTE } from "./animations";
-import { aplatirElements, clipRevelation, longueurTrace, progression, texteCompteur, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
+import { clipRevelation, longueurTrace, progression, sceneAplatie, texteCompteur, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
@@ -132,7 +132,7 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
   const { width, height } = useVideoConfig();
   return (
     <AbsoluteFill style={{ backgroundColor: couleurs[contenu.fond], overflow: "hidden" }}>
-      {aplatirElements(contenu.elements, t, width / height).map((plat) => (
+      {sceneAplatie(contenu.elements, contenu.camera, t, width / height).map((plat) => (
         <ElementVue key={plat.element.id} plat={plat} t={t} />
       ))}
     </AbsoluteFill>

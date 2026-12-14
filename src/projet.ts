@@ -179,6 +179,13 @@ export const schemaElementLibre = z.object({
   }).optional(),
   // Ordre d'empilement : plus grand passe par-dessus.
   ordre: z.number().int().min(-100).max(100).default(0),
+  // Étape 21 : profondeur pour la parallaxe de la caméra de scène.
+  // 0 : plan normal, bouge comme la scène. 1 : premier plan, bouge plus
+  // fort quand la caméra se déplace. -1 : fond, bouge moins. -2 : collé à
+  // l'écran, la caméra ne le bouge pas (un titre fixe pendant un zoom).
+  // Sans caméra, ou caméra au repos, la profondeur ne change rien à l'image.
+  // La profondeur d'un groupe ou d'un parent s'ajoute à celle de l'enfant.
+  profondeur: z.number().min(-2).max(2).default(0),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -241,12 +248,36 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   return erreurs;
 };
 
+// Étape 21 : caméra de scène. Elle filme toute la scène libre : zoom,
+// déplacement et rotation, avec ses propres images clés, pendant que chaque
+// élément garde les siennes. x et y : décalage du centre visé en % du cadre
+// (0 et 0 : centre du cadre, x positif vise vers la droite, la scène glisse
+// donc vers la gauche). zoom : 1 est la vue normale, 2 zoome deux fois.
+// rotation : la caméra tourne, la scène tourne en sens inverse à l'écran.
+export const schemaImageCleCamera = z.object({
+  t: z.number().min(0).max(60 * 60),
+  x: z.number().min(-200).max(200).default(0),
+  y: z.number().min(-200).max(200).default(0),
+  zoom: z.number().min(0.2).max(8).default(1),
+  rotation: z.number().min(-3600).max(3600).default(0),
+  // Courbe utilisée pour arriver à cette image clé.
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+export type ImageCleCamera = z.infer<typeof schemaImageCleCamera>;
+
+export const schemaCameraScene = z.object({
+  imagesCles: z.array(schemaImageCleCamera).max(50).default([]),
+});
+export type CameraScene = z.infer<typeof schemaCameraScene>;
+
 export const schemaContenuSceneLibre = z
   .object({
     type: z.literal("scene-libre"),
     // Fond du plan : une des trois couleurs du projet.
     fond: z.enum(FONDS_3D).default("sombre"),
     elements: z.array(schemaElementLibre).min(1).max(120),
+    // Étape 21 : caméra de scène. Absente : vue fixe, comme avant.
+    camera: schemaCameraScene.optional(),
   })
   .superRefine((contenu, ctx) => {
     for (const message of erreursSceneLibre(contenu.elements))
