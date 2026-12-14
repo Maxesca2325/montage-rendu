@@ -19,6 +19,7 @@ import { enregistrerProjet, lireProjet } from "./projets";
 import { compresserVideo, doitCompresser } from "./compression";
 import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, utiliserCode } from "./stockage";
 import { Effets } from "./Effets";
+import { Controle } from "./Controle";
 import "./effets.css";
 
 const LIEN_RENDU = "https://github.com/Maxesca2325/montage-rendu/actions/workflows/rendu-projet.yml";
@@ -621,6 +622,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
           ) : null}
           {feuille === "projet" ? (
             <div className="menu-projet">
+              {verif.ok ? <Controle projet={verif.projet} /> : null}
               <ol className="etapes-export">
                 <li>Touche « Copier le projet ».</li>
                 <li>

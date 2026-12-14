@@ -7,3 +7,6 @@
 .puces button.actif { border-color: var(--accent); background: var(--surface-3); }
 .cles { display: grid; gap: 12px; margin-top: 10px; }
 .cles > div { background: var(--surface); border: 1px solid var(--ligne); border-radius: 12px; padding: 10px 12px; }
+.controle { background: var(--surface); border: 1px solid var(--ligne); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
+.controle ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.controle li.erreur { color: var(--danger); }
