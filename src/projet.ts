@@ -44,6 +44,8 @@ const contenuAnimation = z.object({
 const contenuVideo = z.object({
   type: z.literal("video"),
   src: lien,
+  // Vitesse de lecture : 0,25 (ralenti) à 4 (accéléré).
+  vitesse: z.number().min(0.25).max(4).default(1),
   // Moment de la vidéo source où le plan commence.
   debutSource: moment.default(0),
   volume: z.number().min(0).max(2).default(1),
@@ -59,11 +61,46 @@ const contenuImage = z.object({
   zoom: z.boolean().default(true),
 });
 
+// Étape 5 : images clés, transitions et couleurs, valables pour tous les types de plans.
+export const COURBES_NOMS = ["entree", "sortie", "standard", "lineaire"] as const;
+
+/** Une image clé : à « t » secondes après le début du plan, l'élément a ces valeurs. */
+export const schemaImageCle = z.object({
+  t: z.number().min(0).max(60 * 60),
+  // Décalage en % de la largeur et de la hauteur de l'image.
+  x: z.number().min(-200).max(200).default(0),
+  y: z.number().min(-200).max(200).default(0),
+  echelle: z.number().min(0).max(10).default(1),
+  rotation: z.number().min(-3600).max(3600).default(0),
+  opacite: z.number().min(0).max(1).default(1),
+  // Courbe utilisée pour arriver à cette image clé (courbes de Material 3, ou linéaire).
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+
+export const TRANSITIONS = ["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"] as const;
+
 export const schemaPlan = z.object({
   id: z.string().min(1),
   duree,
   contenu: z.discriminatedUnion("type", [contenuAnimation, contenuVideo, contenuImage]),
+  // Mouvement du plan entier dans le temps. Vide : pas de mouvement.
+  imagesCles: z.array(schemaImageCle).max(50).default([]),
+  // Transition d'entrée : le plan arrive par-dessus la fin du plan d'avant.
+  transition: z
+    .object({ type: z.enum(TRANSITIONS).default("coupe"), duree: z.number().min(0).max(2).default(0.4) })
+    .default({ type: "coupe", duree: 0.4 }),
+  // Réglages de couleur : 1 = neutre ; température de -1 (froid) à 1 (chaud).
+  couleur: z
+    .object({
+      luminosite: z.number().min(0).max(2).default(1),
+      contraste: z.number().min(0).max(2).default(1),
+      saturation: z.number().min(0).max(3).default(1),
+      temperature: z.number().min(-1).max(1).default(0),
+    })
+    .optional(),
 });
+export type ImageCle = z.infer<typeof schemaImageCle>;
+export type NomTransition = (typeof TRANSITIONS)[number];
 
 const calqueSousTitre = z.object({
   id: z.string().min(1),

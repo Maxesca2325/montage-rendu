@@ -2,6 +2,7 @@ import React from "react";
 import {
   AbsoluteFill,
   Audio,
+  Easing,
   Img,
   OffthreadVideo,
   Sequence,
@@ -10,7 +11,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { ANIMATIONS, TEXTE } from "./animations";
-import { FPS, type Calque, type Couleurs, type Plan, type Projet } from "./projet";
+import { FPS, type Calque, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
 
 // Transforme un projet (le fichier JSON) en vidéo Remotion.
 // Les plans s'enchaînent sur la piste principale ; les calques se posent par-dessus.
@@ -32,10 +33,91 @@ const Media: React.FC<{ plan: Plan }> = ({ plan }) => {
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
       {c.type === "video" ? (
-        <OffthreadVideo src={c.src} startFrom={images(c.debutSource)} volume={c.volume} style={style} />
+        <OffthreadVideo src={c.src} startFrom={images(c.debutSource)} volume={c.volume} playbackRate={c.vitesse} style={style} />
       ) : (
         <Img src={c.src} style={style} />
       )}
+    </AbsoluteFill>
+  );
+};
+
+// Courbes de Material 3 (mêmes valeurs que COURBES dans regles.ts) et linéaire.
+const EASINGS: Record<ImageCle["courbe"], (t: number) => number> = {
+  entree: Easing.bezier(0.05, 0.7, 0.1, 1),
+  sortie: Easing.bezier(0.3, 0, 0.8, 0.15),
+  standard: Easing.bezier(0.2, 0, 0, 1),
+  lineaire: (t) => t,
+};
+
+const PROPRIETES = ["x", "y", "echelle", "rotation", "opacite"] as const;
+
+/** Valeurs des images clés à l'instant donné (en secondes depuis le début du plan). */
+export const valeursImagesCles = (cles: ImageCle[], t: number) => {
+  const neutre = { x: 0, y: 0, echelle: 1, rotation: 0, opacite: 1 };
+  if (!cles.length) return neutre;
+  const triees = [...cles].sort((a, b) => a.t - b.t);
+  if (t <= triees[0].t) return { ...neutre, ...pick(triees[0]) };
+  const der = triees[triees.length - 1];
+  if (t >= der.t) return { ...neutre, ...pick(der) };
+  const i = triees.findIndex((k) => k.t > t);
+  const a = triees[i - 1];
+  const b = triees[i];
+  const p = EASINGS[b.courbe]((t - a.t) / Math.max(1e-6, b.t - a.t));
+  const r = { ...neutre };
+  for (const k of PROPRIETES) r[k] = a[k] + (b[k] - a[k]) * p;
+  return r;
+};
+const pick = (k: ImageCle) => ({ x: k.x, y: k.y, echelle: k.echelle, rotation: k.rotation, opacite: k.opacite });
+
+/** Entrée du plan selon sa transition, sur « avance » images. */
+const entree = (plan: Plan, frame: number, avance: number) => {
+  const tr = plan.transition;
+  if (tr.type === "coupe" || avance <= 0) return { opacite: 1, x: 0, y: 0, echelle: 1, flash: 0 };
+  const p = Easing.bezier(0.2, 0, 0, 1)(Math.min(1, Math.max(0, frame / avance)));
+  switch (tr.type) {
+    case "fondu":
+      return { opacite: p, x: 0, y: 0, echelle: 1, flash: 0 };
+    case "glisse-gauche":
+      return { opacite: 1, x: (1 - p) * 100, y: 0, echelle: 1, flash: 0 };
+    case "glisse-droite":
+      return { opacite: 1, x: -(1 - p) * 100, y: 0, echelle: 1, flash: 0 };
+    case "glisse-haut":
+      return { opacite: 1, x: 0, y: (1 - p) * 100, echelle: 1, flash: 0 };
+    case "glisse-bas":
+      return { opacite: 1, x: 0, y: -(1 - p) * 100, echelle: 1, flash: 0 };
+    case "zoom":
+      return { opacite: p, x: 0, y: 0, echelle: 1.25 - 0.25 * p, flash: 0 };
+    case "flash":
+      return { opacite: 1, x: 0, y: 0, echelle: 1, flash: 1 - p };
+  }
+};
+
+/** Filtres de couleur et voile de température. */
+const filtreCouleur = (plan: Plan) => {
+  const c = plan.couleur;
+  if (!c) return { filter: undefined as string | undefined, temperature: 0 };
+  return {
+    filter: `brightness(${c.luminosite}) contrast(${c.contraste}) saturate(${c.saturation})`,
+    temperature: c.temperature,
+  };
+};
+
+/** Le plan avec ses images clés, sa transition d'entrée et sa couleur. */
+const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNode }> = ({ plan, avance, children }) => {
+  const frame = useCurrentFrame();
+  // Les images clés comptent depuis l'apparition du plan.
+  const v = valeursImagesCles(plan.imagesCles, frame / FPS);
+  const e = entree(plan, frame, avance);
+  const { filter, temperature } = filtreCouleur(plan);
+  return (
+    <AbsoluteFill style={{ opacity: e.opacite * v.opacite, transform: `translate(${e.x}%, ${e.y}%) scale(${e.echelle})` }}>
+      <AbsoluteFill style={{ transform: `translate(${v.x}%, ${v.y}%) scale(${v.echelle}) rotate(${v.rotation}deg)`, filter }}>
+        {children}
+      </AbsoluteFill>
+      {temperature !== 0 ? (
+        <AbsoluteFill style={{ background: temperature > 0 ? "#ff8a2a" : "#2a7bff", mixBlendMode: "soft-light", opacity: Math.abs(temperature) * 0.5 }} />
+      ) : null}
+      {e.flash > 0 ? <AbsoluteFill style={{ background: "white", opacity: e.flash }} /> : null}
     </AbsoluteFill>
   );
 };
@@ -110,17 +192,25 @@ const Son: React.FC<{ calque: Extract<Calque, { type: "son" }> }> = ({ calque })
 };
 
 export const Montage: React.FC<{ projet: Projet }> = ({ projet }) => {
+  // Un plan avec une transition commence un peu avant la fin du plan d'avant et passe par-dessus.
+  // La durée totale du montage ne change pas.
   let debut = 0;
-  const plans = projet.plans.map((plan) => {
+  const plans = projet.plans.map((plan, i) => {
     const d = debut;
     debut += images(plan.duree);
-    return { plan, debut: d };
+    const precedent = i > 0 ? images(projet.plans[i - 1].duree) : 0;
+    const voulue = plan.transition.type === "coupe" ? 0 : Math.round(plan.transition.duree * FPS);
+    const avance = i === 0 ? 0 : Math.min(voulue, precedent - 1, images(plan.duree) - 1);
+    const entreeSeule = i === 0 && plan.transition.type !== "coupe" ? Math.min(voulue, images(plan.duree) - 1) : 0;
+    return { plan, debut: d - Math.max(0, avance), avance: Math.max(0, avance) + entreeSeule, duree: images(plan.duree) + Math.max(0, avance) };
   });
   return (
     <AbsoluteFill style={{ backgroundColor: projet.couleurs.sombre }}>
-      {plans.map(({ plan, debut: d }) => (
-        <Sequence key={plan.id} from={d} durationInFrames={images(plan.duree)} name={plan.id}>
-          <PlanVue plan={plan} couleurs={projet.couleurs} />
+      {plans.map(({ plan, debut: d, avance, duree }) => (
+        <Sequence key={plan.id} from={d} durationInFrames={duree} name={plan.id}>
+          <Habillage plan={plan} avance={avance}>
+            <PlanVue plan={plan} couleurs={projet.couleurs} />
+          </Habillage>
         </Sequence>
       ))}
       {projet.calques.map((calque) => (
