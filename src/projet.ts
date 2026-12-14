@@ -130,7 +130,7 @@ export const schemaImageCle = z.object({
 // % du cadre. Pour une ligne ou une flèche, x et y sont le départ, x2 et y2
 // l'arrivée. Chaque élément a ses propres images clés : leurs x et y sont des
 // décalages en % ajoutés à la position de l'élément.
-export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image"] as const;
+export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "trace", "compteur"] as const;
 export type TypeElementLibre = (typeof TYPES_ELEMENT_LIBRE)[number];
 
 export const schemaElementLibre = z.object({
@@ -154,6 +154,29 @@ export const schemaElementLibre = z.object({
   rayon: z.number().min(0).max(300).default(0),
   // Lien https de l'élément image.
   src: lien.optional(),
+  // Étape 16 : points d'un tracé libre, en % du cadre, dans l'ordre du dessin.
+  points: z.array(z.object({ x: z.number().min(-100).max(200), y: z.number().min(-100).max(200) })).max(200).default([]),
+  // Étape 16 : le trait se dessine entre debut et debut plus duree, en secondes
+  // depuis le début du plan. Absent : trait entier dès le départ.
+  dessin: z.object({ debut: moment.default(0), duree: duree.default(1), courbe: z.enum(COURBES_NOMS).default("standard") }).optional(),
+  // Étape 16 : masque de révélation. L'élément se dévoile depuis un bord.
+  revelation: z.object({
+    direction: z.enum(["gauche", "droite", "haut", "bas"]).default("gauche"),
+    debut: moment.default(0), duree: duree.default(1), courbe: z.enum(COURBES_NOMS).default("standard"),
+  }).optional(),
+  // Étape 16 : texte qui arrive lettre par lettre ou mot par mot.
+  texteMode: z.enum(["aucun", "lettre", "mot"]).default("aucun"),
+  texteDebut: moment.default(0),
+  // Temps entre deux lettres ou deux mots, en secondes. Choix technique.
+  textePas: z.number().min(0.01).max(2).default(0.06),
+  // Étape 16 : compteur libre, de « de » vers « a » entre debut et debut plus duree.
+  compteur: z.object({
+    de: z.number().default(0), a: z.number().default(100),
+    debut: moment.default(0), duree: duree.default(2),
+    decimales: z.number().int().min(0).max(4).default(0),
+    prefixe: z.string().max(30).default(""), suffixe: z.string().max(30).default(""),
+    courbe: z.enum(COURBES_NOMS).default("sortie"),
+  }).optional(),
   // Ordre d'empilement : plus grand passe par-dessus.
   ordre: z.number().int().min(-100).max(100).default(0),
   imagesCles: z.array(schemaImageCle).max(50).default([]),

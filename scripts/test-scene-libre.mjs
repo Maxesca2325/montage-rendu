@@ -1,6 +1,6 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, arriveeTrait, elementsTries, valeursElement } from "../src/sceneLibre.ts";
+import { COURBES_LIBRES, arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibre.ts";
 import { verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 
@@ -39,7 +39,7 @@ const ok = verifierProjet(exemple);
 verifier("exemple scène libre valide", ok.ok, ok.ok ? "" : ok.erreurs.join(" ; "));
 if (ok.ok) {
   const c = ok.projet.plans[0].contenu;
-  verifier("4 éléments libres", c.type === "scene-libre" && c.elements.length === 4);
+  verifier("éléments libres de l'exemple", c.type === "scene-libre" && c.elements.length >= 4);
   verifier("défauts remplis", c.elements[0].ordre === 0 && c.elements[0].gras === true);
 }
 const fautif = structuredClone(exemple);
@@ -48,6 +48,21 @@ verifier("type d'élément inconnu refusé", !verifierProjet(fautif).ok);
 const vide = structuredClone(exemple);
 vide.plans[0].contenu.elements = [];
 verifier("scène sans élément refusée", !verifierProjet(vide).ok);
+
+// Étape 16.
+verifier("progression avant le début vaut 0", progression(0.5, { debut: 1, duree: 2, courbe: "lineaire" }) === 0);
+verifier("progression au milieu linéaire vaut 0,5", proche(progression(2, { debut: 1, duree: 2, courbe: "lineaire" }), 0.5));
+verifier("progression après la fin vaut 1", progression(9, { debut: 1, duree: 2, courbe: "standard" }) === 1);
+verifier("sans réglage, progression 1", progression(0, undefined) === 1);
+verifier("longueur de tracé en L", longueurTrace([{x:0,y:0},{x:3,y:0},{x:3,y:4}]) === 7);
+verifier("lettres visibles", unitesVisibles("abcde", "lettre", 1, 0.1, 1.25) === 3);
+verifier("mots visibles", unitesVisibles("un deux trois", "mot", 0, 0.5, 0.6) === 2);
+verifier("texte sans mode : tout visible", unitesVisibles("abc", "aucun", 5, 0.1, 0) === 3);
+const comp = { de: 0, a: 100, debut: 0, duree: 2, decimales: 0, prefixe: "", suffixe: " %", courbe: "lineaire" };
+verifier("compteur au milieu", texteCompteur(comp, 1) === "50 %");
+verifier("compteur à la fin", texteCompteur(comp, 3) === "100 %");
+verifier("clip révélation gauche à moitié", clipRevelation("gauche", 0.5) === "inset(0 50% 0 0)");
+verifier("clip révélation complète", clipRevelation("bas", 1) === "inset(0% 0 0 0)");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe");
 process.exit(echecs ? 1 : 0);

@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs, type ElementLibre } from "./projet";
 import { TEXTE } from "./animations";
-import { arriveeTrait, elementsTries, valeursElement } from "./sceneLibre";
+import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "./sceneLibre";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
@@ -20,6 +20,22 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
     transform: `translate(-50%, -50%) scale(${v.echelle}) rotate(${v.rotation}deg)`,
   };
 
+  if (element.type === "trace") {
+    const pts = element.points.map((pt) => ({ x: ((pt.x + v.x) / 100) * width, y: ((pt.y + v.y) / 100) * height }));
+    if (pts.length < 2) return null;
+    const longueur = longueurTrace(pts);
+    const p = progression(t, element.dessin);
+    return (
+      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, opacity: v.opacite }}>
+        <polyline points={pts.map((pt) => `${pt.x},${pt.y}`).join(" ")} fill="none"
+          stroke={element.couleur} strokeWidth={element.epaisseur * k}
+          strokeLinecap="round" strokeLinejoin="round"
+          strokeDasharray={longueur} strokeDashoffset={longueur * (1 - p)} />
+      </svg>
+    );
+  }
+
   if (element.type === "ligne" || element.type === "fleche") {
     const { x2, y2 } = arriveeTrait(element);
     const ax = cx;
@@ -32,6 +48,8 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
     const p1y = by - pointe * Math.sin(angle - Math.PI / 7);
     const p2x = bx - pointe * Math.cos(angle + Math.PI / 7);
     const p2y = by - pointe * Math.sin(angle + Math.PI / 7);
+    const longueur = Math.hypot(bx - ax, by - ay);
+    const p = progression(t, element.dessin);
     return (
       <svg
         width={width}
@@ -39,8 +57,9 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
         viewBox={`0 0 ${width} ${height}`}
         style={{ position: "absolute", inset: 0, opacity: v.opacite }}
       >
-        <line x1={ax} y1={ay} x2={bx} y2={by} stroke={element.couleur} strokeWidth={element.epaisseur * k} strokeLinecap="round" />
-        {element.type === "fleche" ? (
+        <line x1={ax} y1={ay} x2={bx} y2={by} stroke={element.couleur} strokeWidth={element.epaisseur * k} strokeLinecap="round"
+          strokeDasharray={longueur} strokeDashoffset={longueur * (1 - p)} />
+        {element.type === "fleche" && p > 0.98 ? (
           <polygon points={`${bx},${by} ${p1x},${p1y} ${p2x},${p2y}`} fill={element.couleur} />
         ) : null}
       </svg>
@@ -49,7 +68,10 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
 
   const largeur = (element.largeur / 100) * width;
   const hauteur = (element.hauteur / 100) * height;
-  const boite: React.CSSProperties = { ...commun, left: cx, top: cy, width: largeur, height: hauteur };
+  const boite: React.CSSProperties = {
+    ...commun, left: cx, top: cy, width: largeur, height: hauteur,
+    clipPath: element.revelation ? clipRevelation(element.revelation.direction, progression(t, element.revelation)) : undefined,
+  };
 
   if (element.type === "rectangle") {
     return <div style={{ ...boite, background: element.couleur, borderRadius: element.rayon * k }} />;
@@ -80,7 +102,22 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
         whiteSpace: "pre-wrap",
       }}
     >
-      {element.texte}
+      {element.type === "compteur" && element.compteur
+        ? texteCompteur(element.compteur, t)
+        : element.texteMode === "aucun"
+          ? element.texte
+          : (() => {
+              const unites = element.texteMode === "mot" ? element.texte.split(/(\s+)/) : [...element.texte];
+              const visibles = unitesVisibles(element.texte, element.texteMode, element.texteDebut, element.textePas, t);
+              let rang = 0;
+              return unites.map((u, i) => {
+                if (element.texteMode === "mot" && /^\s+$/.test(u)) return u;
+                rang++;
+                return (
+                  <span key={i} style={{ opacity: rang <= visibles ? 1 : 0 }}>{u}</span>
+                );
+              });
+            })()}
     </div>
   );
 };

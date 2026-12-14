@@ -65,3 +65,63 @@ export const arriveeTrait = (element: ElementLibre) => ({
   x2: element.x2 ?? element.x + element.largeur / 2,
   y2: element.y2 ?? element.y,
 });
+
+// Étape 16 : gestes de motion design.
+
+/** Progression 0 vers 1 entre debut et debut plus duree, avec la courbe choisie. */
+export const progression = (
+  t: number,
+  reglage: { debut: number; duree: number; courbe: ImageCle["courbe"] } | undefined,
+): number => {
+  if (!reglage) return 1;
+  if (t <= reglage.debut) return 0;
+  if (t >= reglage.debut + reglage.duree) return 1;
+  return COURBES_LIBRES[reglage.courbe]((t - reglage.debut) / reglage.duree);
+};
+
+/** Longueur totale d'un tracé, dans l'unité des points donnés. */
+export const longueurTrace = (points: { x: number; y: number }[]): number => {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  return total;
+};
+
+/** Nombre de lettres ou de mots visibles à l'instant t. */
+export const unitesVisibles = (
+  texte: string,
+  mode: "aucun" | "lettre" | "mot",
+  debut: number,
+  pas: number,
+  t: number,
+): number => {
+  const total = mode === "mot" ? texte.split(/\s+/).filter(Boolean).length : [...texte].length;
+  if (mode === "aucun" || t < debut) return mode === "aucun" ? total : 0;
+  return Math.min(total, Math.floor((t - debut) / Math.max(0.01, pas)) + 1);
+};
+
+/** Valeur d'un compteur à l'instant t, formatée avec ses décimales. */
+export const texteCompteur = (
+  compteur: NonNullable<ElementLibre["compteur"]>,
+  t: number,
+): string => {
+  const p = progression(t, compteur);
+  const valeur = compteur.de + (compteur.a - compteur.de) * p;
+  const formate = valeur.toLocaleString("fr-FR", {
+    minimumFractionDigits: compteur.decimales,
+    maximumFractionDigits: compteur.decimales,
+  });
+  return `${compteur.prefixe}${formate}${compteur.suffixe}`;
+};
+
+/** Clip CSS d'un masque de révélation, progression 0 vers 1. */
+export const clipRevelation = (direction: "gauche" | "droite" | "haut" | "bas", p: number): string => {
+  const cache = Math.round((1 - Math.min(1, Math.max(0, p))) * 1000) / 10;
+  switch (direction) {
+    case "gauche": return `inset(0 ${cache}% 0 0)`;
+    case "droite": return `inset(0 0 0 ${cache}%)`;
+    case "haut": return `inset(0 0 ${cache}% 0)`;
+    case "bas": return `inset(${cache}% 0 0 0)`;
+  }
+};
