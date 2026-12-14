@@ -158,6 +158,9 @@ export const schemaProjet = z.object({
     .default({ accent: "#1f3fe0", clair: "#efeeea", sombre: "#0b0d12" }),
   plans: z.array(schemaPlan).min(1).max(500),
   calques: z.array(schemaCalque).max(2000).default([]),
+  // Étape 8 : repères des temps forts de la musique, en secondes dans le projet.
+  // Posés par l'analyse du son dans l'éditeur, montrés sur la timeline.
+  reperes: z.array(moment).max(2000).default([]),
 });
 
 export type Projet = z.infer<typeof schemaProjet>;

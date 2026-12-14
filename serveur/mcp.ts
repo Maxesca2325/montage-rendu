@@ -12,6 +12,7 @@ import {
 } from "../src/projet";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { controlerProjet } from "../src/regles";
+import { alignerCoupes } from "../src/analyseSon";
 import { NICHES, controlerStyle, trouverStyle } from "../src/styles";
 import {
   ecrireProjetEspace,
@@ -223,6 +224,7 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
             },
           ],
           calques: [],
+          reperes: [],
         };
         await ecrireProjetEspace(espace, id, projet);
         return json({
@@ -618,6 +620,34 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
             },
           ],
         };
+      }),
+  );
+
+  server.registerTool(
+    "align_cuts",
+    {
+      title: "Aligner les coupes sur les temps de la musique",
+      description:
+        "Étape 8 : aligne les coupes entre plans sur les repères de temps forts du projet (champ reperes, posés par l'analyse du son dans l'éditeur sur le téléphone). L'analyse audio elle-même reste côté éditeur : le serveur ne décode pas les fichiers, pour rester gratuit. Sans repères, demande à Max de lancer « Couper les plans sur la musique » dans la feuille Projet de l'éditeur.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        tolerance: z.number().min(0).max(2).optional().describe("Distance maximale, en secondes, entre une coupe et un temps pour l'aligner. Choix technique, défaut 0,35."),
+      },
+    },
+    async ({ projetId, tolerance }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const projet = v.projet;
+        if (!projet.reperes.length) {
+          return fail("Aucun repère de temps dans ce projet. L'analyse de la musique se fait dans l'éditeur, feuille Projet, « Couper les plans sur la musique ».");
+        }
+        const durees = alignerCoupes(projet.plans.map((plan) => plan.duree), projet.reperes, tolerance ?? 0.35);
+        projet.plans = projet.plans.map((plan, i) => ({ ...plan, duree: durees[i] }));
+        await ecrireProjetEspace(espace, projetId, projet);
+        return json({ ok: true, reperes: projet.reperes.length, durees, dureeTotale: dureeTotale(projet) });
       }),
   );
 

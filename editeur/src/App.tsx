@@ -21,6 +21,7 @@ import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, 
 import { Effets } from "./Effets";
 import { Controle } from "./Controle";
 import { SousTitresAuto } from "./SousTitresAuto";
+import { CoupesAuto } from "./CoupesAuto";
 import { ExportDirect } from "./ExportDirect";
 import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
 import "./effets.css";
@@ -636,6 +637,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
           {feuille === "projet" ? (
             <div className="menu-projet">
               {verif.ok ? <Controle projet={verif.projet} /> : null}
+              <CoupesAuto projet={projet} changer={changer} />
               <SousTitresAuto projet={projet} changer={changer} />
               {verif.ok ? <ExportDirect projet={verif.projet} verifOk={verif.ok} /> : null}
               <details className="export-manuel">
@@ -760,6 +762,9 @@ const Pistes = memo(function Pistes({
 
   return (
     <div className="pistes" style={{ width: largeur + demi * 2, paddingLeft: demi, paddingRight: demi }}>
+      {(projet.reperes ?? []).map((t, i) => (
+        <span key={i} className="repere-tempo" style={{ left: demi + t * echelle }} aria-hidden />
+      ))}
       <div className="regle" style={{ width: largeur }}>
         {graduations.map((s) => (
           <span key={s} style={{ left: s * echelle }}>

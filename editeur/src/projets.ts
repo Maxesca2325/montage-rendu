@@ -89,6 +89,7 @@ export const creerProjet = (format: Projet["format"], titre: string, choix?: { n
     couleurs: style ? { ...style.palette } : { accent: "#1f3fe0", clair: "#efeeea", sombre: "#0b0d12" },
     plans: [{ id: Math.random().toString(36).slice(2, 9), duree: 3, contenu: { type: "animation", animation: "carte-phrase", reglages: { texte: titre.trim() || "Ton texte", fond: "sombre" } }, imagesCles: [], transition: { type: "coupe", duree: 0.4 }, flouMouvement: false }],
     calques: [],
+    reperes: [],
   };
   const id = nouvelId();
   enregistrerProjet(id, p);

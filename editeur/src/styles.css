@@ -216,3 +216,11 @@ a { color: var(--accent-2); }
 .erreur-texte { margin: 0; color: #ff7b7b; font-size: 0.9rem; }
 .export-manuel { border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 8px; }
 .export-manuel summary { cursor: pointer; color: var(--discret); font-size: 0.9rem; margin-bottom: 8px; }
+
+/* Étape 8 : repères des temps forts et réglages des coupes automatiques */
+.repere-tempo {
+  position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px;
+  background: var(--accent-2, #e0a31f); opacity: 0.55; pointer-events: none; z-index: 3;
+}
+.curseur-ligne { display: block; text-transform: none; letter-spacing: 0; font-size: 13px; margin: 10px 0 2px; }
+.curseur-ligne input[type="range"] { width: 100%; min-height: 36px; padding: 0; border: 0; background: transparent; }
