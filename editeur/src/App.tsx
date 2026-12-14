@@ -30,6 +30,8 @@ import { SousTitresAuto } from "./SousTitresAuto";
 import { CoupesAuto } from "./CoupesAuto";
 import { ChangementFormat, Clips } from "./Clips";
 import { ExportDirect } from "./ExportDirect";
+import { BanqueSons } from "./BanqueSons";
+import type { SonBanque } from "../../src/banqueSons";
 import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
 import "./effets.css";
 
@@ -372,6 +374,31 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
     setFeuille(null);
   };
 
+  /** Ajoute un son de la banque gratuite à la tête de lecture, avec sa licence. */
+  const ajouterSonBanque = (son: SonBanque, volume: number) => {
+    const calque: Calque = {
+      id: id(),
+      type: "son",
+      debut: arrondi(temps),
+      duree: son.duree > 0 ? Math.max(0.1, Math.round(son.duree * 10) / 10) : 2,
+      src: son.url,
+      debutSource: 0,
+      volume,
+      fondu: 0,
+      nom: son.titre.slice(0, 200),
+      auteur: son.auteur.slice(0, 200) || undefined,
+      licence: son.licence,
+      pageSource: son.page || undefined,
+    };
+    changer((p) => {
+      p.calques.push(calque);
+      return p;
+    });
+    setChoix({ type: "calque", id: calque.id });
+    setFeuille(null);
+    dire(`Son ajouté à ${horloge(calque.debut)} : ${son.titre}`);
+  };
+
   const couper = () => {
     if (planChoisi) {
       const debuts = debutsPlans(projet.plans);
@@ -692,12 +719,16 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
             />
           ) : null}
           {feuille === "son" ? (
-            <AjoutLien
-              explication="Ou colle le lien https d'un son ou d'une musique (MP3 ou M4A). Il commence à la tête de lecture."
-              accepter="audio/mpeg,audio/mp4,audio/aac,audio/x-m4a,audio/wav"
-              ajouterFichier={(src, _type, d) => ajouterSon(src, d)}
-              ajouter={(src) => ajouterSon(src, null)}
-            />
+            <>
+              <BanqueSons ajouter={ajouterSonBanque} />
+              <label>Ton propre son ou ta musique</label>
+              <AjoutLien
+                explication="Ou colle le lien https d'un son ou d'une musique (MP3 ou M4A). Il commence à la tête de lecture."
+                accepter="audio/mpeg,audio/mp4,audio/aac,audio/x-m4a,audio/wav"
+                ajouterFichier={(src, _type, d) => ajouterSon(src, d)}
+                ajouter={(src) => ajouterSon(src, null)}
+              />
+            </>
           ) : null}
           {feuille === "format" ? (
             <ChangementFormat projet={projet} changer={changer} ouvrirProjet={ouvrirProjet} />
@@ -1457,6 +1488,21 @@ const ReglagesCalque: React.FC<{ calque: Calque; memoriser: () => void; modifier
       </>
     ) : (
       <>
+        {calque.nom ? (
+          <p className="discret">
+            {calque.nom}
+            {calque.auteur ? `, par ${calque.auteur}` : ""}
+            {calque.licence ? `, licence ${calque.licence.toUpperCase()}` : ""}
+            {calque.pageSource ? (
+              <>
+                {" · "}
+                <a href={calque.pageSource} target="_blank" rel="noreferrer">
+                  page d'origine
+                </a>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <label>Lien du son</label>
         <input value={calque.src} onFocus={memoriser} onChange={(e) => modifier((c) => void (c.type === "son" && (c.src = e.target.value)))} />
         <div className="ligne-2">

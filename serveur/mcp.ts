@@ -21,6 +21,7 @@ import { controlerProjet } from "../src/regles";
 import { alignerCoupes } from "../src/analyseSon";
 import { changerFormatProjet, planVideoChoisi, projetClip } from "../src/clips";
 import { NICHES, controlerStyle, trouverStyle } from "../src/styles";
+import { CATEGORIES_SONS, chercherSons } from "../src/banqueSons";
 import {
   ecrireProjetEspace,
   lienSigneLecture,
@@ -853,6 +854,99 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
           planId: plan.id,
           contenu,
           plansCount: apres.projet.plans.length,
+          dureeTotale: dureeTotale(apres.projet),
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "search_sounds",
+    {
+      title: "Chercher des sons gratuits (banque SFX)",
+      description:
+        "Banque de sons gratuite Openverse, sans compte ni clé : cherche des effets sonores par mots (en anglais si possible, par exemple whoosh, pop, ui click, impact, notification, riser, glitch, ambience, applause, rain) ou par catégorie. Seules les licences CC0 et domaine public sont gardées : usage libre dans une vidéo, même commerciale, sans crédit obligatoire. Chaque résultat donne le titre, l'auteur, la licence, la durée en secondes, le lien direct du fichier et la page d'origine. Choisis un son, puis pose-le dans le projet avec add_sound. Les mêmes sons existent dans l'éditeur, bouton Son.",
+      inputSchema: {
+        requete: z.string().min(1).max(120).optional().describe("Mots cherchés, par exemple whoosh ou camera shutter."),
+        categorie: z
+          .enum(CATEGORIES_SONS.map((c) => c.id) as [string, ...string[]])
+          .optional()
+          .describe("Catégorie prête : whoosh, pop, clic, impact, notification, riser, glitch, ambiance, applaudissements, rire, photo, argent, porte, pluie."),
+        nombre: z.number().int().min(1).max(20).optional().describe("Nombre de résultats, 10 par défaut, 20 au plus."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ requete, categorie, nombre }) =>
+      guard(async () => {
+        const cat = CATEGORIES_SONS.find((c) => c.id === categorie);
+        const mots = requete?.trim() || cat?.requete;
+        if (!mots) {
+          return fail(
+            `Donne requete (des mots) ou categorie. Catégories : ${CATEGORIES_SONS.map((c) => c.id).join(", ")}.`,
+          );
+        }
+        const sons = await chercherSons(mots, nombre ?? 10);
+        return json({
+          ok: true,
+          requete: mots,
+          source: "Openverse, licences CC0 et domaine public seulement",
+          sons,
+          suite: "Pose le son choisi avec add_sound : projetId, url, debut en secondes, volume si besoin.",
+        });
+      }),
+  );
+
+  server.registerTool(
+    "add_sound",
+    {
+      title: "Ajouter un son de la banque au projet",
+      description:
+        "Pose un son trouvé avec search_sounds dans le projet, comme calque son au moment debut (en secondes). Donne url (lien direct du fichier), et si tu les as titre, auteur, licence et page : ils sont gardés dans le projet pour revérifier la licence. duree : durée du son en secondes, celle de search_sounds ; absente, 2 secondes. volume : 0 à 2, 1 par défaut, baisse les effets sous une voix (par exemple 0,4). fondu : fondu au début et à la fin, en secondes. Le son part dans l'export MP4. Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans les réglages Vercel du serveur ; sans elle, cet outil échoue proprement.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        url: z.string().url().describe("Lien direct du fichier son, donné par search_sounds."),
+        debut: z.number().min(0).describe("Moment du début dans le projet, en secondes."),
+        duree: z.number().positive().max(3600).optional(),
+        volume: z.number().min(0).max(2).optional(),
+        fondu: z.number().min(0).max(10).optional(),
+        titre: z.string().max(200).optional(),
+        auteur: z.string().max(200).optional(),
+        licence: z.string().max(60).optional(),
+        page: z.string().url().optional().describe("Page d'origine du son, donnée par search_sounds."),
+      },
+    },
+    async ({ projetId, url, debut, duree, volume, fondu, titre, auteur, licence, page }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const calque: Calque = {
+          id: `son-${randomUUID().slice(0, 6)}`,
+          type: "son",
+          debut,
+          duree: duree ?? 2,
+          src: url,
+          debutSource: 0,
+          volume: volume ?? 1,
+          fondu: fondu ?? 0,
+          nom: titre,
+          auteur,
+          licence,
+          pageSource: page,
+        };
+        v.projet.calques.push(calque);
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après ajout : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        return json({
+          ok: true,
+          calqueId: calque.id,
+          debut,
+          duree: calque.duree,
+          volume: calque.volume,
+          titre: titre ?? null,
+          licence: licence ?? null,
           dureeTotale: dureeTotale(apres.projet),
           editorUrl: lienEditeur(projetId),
         });

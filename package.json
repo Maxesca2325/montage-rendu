@@ -14,7 +14,8 @@
     "build:vercel": "node scripts/vercel-build.mjs",
     "test:clips": "node scripts/test-clips.mjs",
     "test:effets": "node scripts/test-effets-avances.mjs",
-    "test:3d": "node scripts/test-3d.mjs"
+    "test:3d": "node scripts/test-3d.mjs",
+    "test:sons": "node scripts/test-banque-sons.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

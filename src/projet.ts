@@ -235,7 +235,14 @@ const calqueSon = z.object({
   volume: z.number().min(0).max(2).default(1),
   // Fondu au début et à la fin, en secondes.
   fondu: z.number().min(0).max(10).default(0),
+  // Banque de sons gratuite (src/banqueSons.ts) : d'où vient le son, gardé
+  // avec le projet pour revérifier la licence. Absents pour un son importé.
+  nom: z.string().max(200).optional(),
+  auteur: z.string().max(200).optional(),
+  licence: z.string().max(60).optional(),
+  pageSource: lien.optional(),
 });
+export type CalqueSon = z.infer<typeof calqueSon>;
 
 export const schemaCalque = z.discriminatedUnion("type", [calqueSousTitre, calqueSon]);
 
