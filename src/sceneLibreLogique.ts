@@ -2,7 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
-import type { CameraScene, EffetParticules, ElementLibre, ImageCle, ImageCleCamera } from "./projet";
+import type { CameraScene, Deformation, EffetParticules, ElementLibre, ImageCle, ImageCleCamera, MasqueLibre, PointMasque } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -142,6 +142,35 @@ export const clipRevelation = (direction: "gauche" | "droite" | "haut" | "bas", 
 // Le rapport largeur sur hauteur du cadre sert à tourner juste : un % de
 // largeur et un % de hauteur ne font pas la même longueur à l'écran.
 
+// Étape 23 : masque polygone déjà posé dans le cadre, prêt à découper.
+// points en % du cadre, douceur en px sur 1080 de large, échelle et caméra
+// déjà comprises. Un élément peut porter plusieurs masques : le sien, plus
+// celui de chaque groupe qui le contient. Ils se croisent, la partie
+// visible est celle qui passe tous les masques.
+export type MasqueCadre = {
+  points: { x: number; y: number }[];
+  inverser: boolean;
+  douceur: number;
+};
+
+// Étape 23 : déformation résolue à un instant. Valeurs neutres : échelles
+// 1, angles et courbure 0. perspective en px sur 1080.
+export type ValeursDeformation = {
+  echelleX: number;
+  echelleY: number;
+  inclinaisonX: number;
+  inclinaisonY: number;
+  rotationX: number;
+  rotationY: number;
+  courbure: number;
+  perspective: number;
+};
+
+export const DEFORMATION_NEUTRE: ValeursDeformation = {
+  echelleX: 1, echelleY: 1, inclinaisonX: 0, inclinaisonY: 0,
+  rotationX: 0, rotationY: 0, courbure: 0, perspective: 900,
+};
+
 export type ElementAplati = {
   element: ElementLibre;
   // Centre final dans le cadre, en %.
@@ -158,9 +187,18 @@ export type ElementAplati = {
   // Étape 21 : profondeur de parallaxe, celle de l'élément plus celle de
   // son groupe ou de son parent. 0 : plan normal.
   profondeur: number;
+  // Étape 23 : masques à appliquer, polygones finaux dans le cadre.
+  masques: MasqueCadre[];
+  // Étape 23 : déformation à l'instant t, neutre si l'élément n'en a pas.
+  deformation: ValeursDeformation;
 };
 
-type Transforme = { x: number; y: number; echelle: number; rotation: number; opacite: number; profondeur: number };
+type Transforme = {
+  x: number; y: number; echelle: number; rotation: number; opacite: number; profondeur: number;
+  // Masques hérités des groupes qui contiennent l'élément. Le masque d'un
+  // parent ne se transmet pas, seul celui d'un groupe découpe ses enfants.
+  masques: MasqueCadre[];
+};
 
 // Tourne et met à l'échelle un décalage en %, puis le pose sur un centre.
 const poser = (
@@ -177,6 +215,257 @@ const poser = (
     x: centre.x + (ux * Math.cos(rad) - uy * Math.sin(rad)) / rapport,
     y: centre.y + ux * Math.sin(rad) + uy * Math.cos(rad),
   };
+};
+
+// Étape 23 : masques libres et déformation, fonctions pures partagées par
+// le rendu Remotion et l'aperçu serveur, donc même découpe et même
+// déformation dans render_frame et dans l'export.
+
+/**
+ * Rééchantillonne un polygone fermé à n points, en suivant l'ordre des
+ * sommets. Sert quand deux formes animées n'ont pas le même nombre de
+ * points : un triangle peut devenir un losange, point par point.
+ */
+export const reechantillonnerPolygone = (points: PointMasque[], n: number): PointMasque[] => {
+  if (points.length === n) return points.map((pt) => ({ ...pt }));
+  if (!points.length || n < 1) return [];
+  const sortie: PointMasque[] = [];
+  for (let i = 0; i < n; i++) {
+    const position = (i / n) * points.length;
+    const a = points[Math.floor(position) % points.length];
+    const b = points[(Math.floor(position) + 1) % points.length];
+    const part = position - Math.floor(position);
+    sortie.push({ x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part });
+  }
+  return sortie;
+};
+
+/**
+ * Points du masque à l'instant t, en % de la boîte de l'élément.
+ * Sans image clé : la forme de base. Avec images clés : chaque point
+ * voyage vers le point de même rang de la forme suivante, avec la courbe
+ * de la forme d'arrivée, comme les autres images clés.
+ */
+export const pointsMasqueA = (masque: MasqueLibre, t: number): PointMasque[] => {
+  const cles = [...(masque.imagesCles ?? [])].sort((a, b) => a.t - b.t);
+  if (!cles.length) return masque.points.map((pt) => ({ ...pt }));
+  if (t <= cles[0].t) return cles[0].points.map((pt) => ({ ...pt }));
+  const derniere = cles[cles.length - 1];
+  if (t >= derniere.t) return derniere.points.map((pt) => ({ ...pt }));
+  const i = cles.findIndex((cle) => cle.t > t);
+  const a = cles[i - 1];
+  const b = cles[i];
+  const p = COURBES_LIBRES[b.courbe]((t - a.t) / Math.max(1e-6, b.t - a.t));
+  const n = Math.max(a.points.length, b.points.length);
+  const depart = reechantillonnerPolygone(a.points, n);
+  const arrivee = reechantillonnerPolygone(b.points, n);
+  return depart.map((pt, rang) => ({
+    x: pt.x + (arrivee[rang].x - pt.x) * p,
+    y: pt.y + (arrivee[rang].y - pt.y) * p,
+  }));
+};
+
+/**
+ * Pose un polygone de boîte dans le cadre : points en % de la boîte
+ * (largeur et hauteur en % du cadre) vers points en % du cadre, avec le
+ * centre, la rotation et l'échelle finaux de l'élément ou du groupe.
+ */
+export const polygoneCadre = (
+  points: PointMasque[],
+  centre: { x: number; y: number },
+  largeur: number,
+  hauteur: number,
+  rotation: number,
+  echelle: number,
+  rapport: number,
+): { x: number; y: number }[] =>
+  points.map((pt) =>
+    poser(
+      centre,
+      { x: ((pt.x - 50) / 100) * largeur, y: ((pt.y - 50) / 100) * hauteur },
+      rotation,
+      echelle,
+      rapport,
+    ),
+  );
+
+/** Masque final d'un élément ou d'un groupe, polygone posé dans le cadre. */
+export const masqueCadreDe = (
+  element: ElementLibre,
+  centre: { x: number; y: number },
+  rotation: number,
+  echelle: number,
+  t: number,
+  rapport: number,
+): MasqueCadre | undefined => {
+  if (!element.masqueLibre) return undefined;
+  return {
+    points: polygoneCadre(
+      pointsMasqueA(element.masqueLibre, t),
+      centre,
+      element.largeur,
+      element.hauteur,
+      rotation,
+      echelle,
+      rapport,
+    ),
+    inverser: element.masqueLibre.inverser,
+    douceur: element.masqueLibre.douceur * echelle,
+  };
+};
+
+const PROPRIETES_DEFORMATION = [
+  "echelleX", "echelleY", "inclinaisonX", "inclinaisonY", "rotationX", "rotationY", "courbure",
+] as const;
+
+/**
+ * Déformation à l'instant t. Sans déformation : neutre. Sans image clé :
+ * les valeurs de base. Avec images clés : interpolation valeur par valeur,
+ * courbe de l'image d'arrivée, comme les autres images clés.
+ */
+export const valeursDeformation = (
+  deformation: Deformation | undefined,
+  t: number,
+): ValeursDeformation => {
+  if (!deformation) return { ...DEFORMATION_NEUTRE };
+  const base: ValeursDeformation = {
+    echelleX: deformation.echelleX,
+    echelleY: deformation.echelleY,
+    inclinaisonX: deformation.inclinaisonX,
+    inclinaisonY: deformation.inclinaisonY,
+    rotationX: deformation.rotationX,
+    rotationY: deformation.rotationY,
+    courbure: deformation.courbure,
+    perspective: deformation.perspective,
+  };
+  const cles = [...(deformation.imagesCles ?? [])].sort((a, b) => a.t - b.t);
+  if (!cles.length) return base;
+  const pick = (cle: (typeof cles)[number]): ValeursDeformation => ({
+    echelleX: cle.echelleX,
+    echelleY: cle.echelleY,
+    inclinaisonX: cle.inclinaisonX,
+    inclinaisonY: cle.inclinaisonY,
+    rotationX: cle.rotationX,
+    rotationY: cle.rotationY,
+    courbure: cle.courbure,
+    perspective: deformation.perspective,
+  });
+  if (t <= cles[0].t) return pick(cles[0]);
+  const derniere = cles[cles.length - 1];
+  if (t >= derniere.t) return pick(derniere);
+  const i = cles.findIndex((cle) => cle.t > t);
+  const a = cles[i - 1];
+  const b = cles[i];
+  const p = COURBES_LIBRES[b.courbe]((t - a.t) / Math.max(1e-6, b.t - a.t));
+  const r = pick(a);
+  for (const propriete of PROPRIETES_DEFORMATION)
+    r[propriete] = a[propriete] + (b[propriete] - a[propriete]) * p;
+  return r;
+};
+
+/** Vrai si la déformation change quelque chose à l'image. */
+export const deformationActive = (d: ValeursDeformation): boolean =>
+  d.echelleX !== 1 || d.echelleY !== 1 || d.inclinaisonX !== 0 || d.inclinaisonY !== 0 ||
+  d.rotationX !== 0 || d.rotationY !== 0 || d.courbure !== 0;
+
+/**
+ * Transform CSS d'un élément en boîte : centrage, rotation de l'élément,
+ * puis déformation. k convertit les px sur 1080 vers la largeur réelle.
+ * La perspective vient avant rotationX et rotationY, comme l'exige CSS.
+ */
+export const transformElementCSS = (plat: ElementAplati, k: number): string => {
+  const d = plat.deformation;
+  const morceaux = [
+    "translate(-50%, -50%)",
+    `scale(${plat.echelle})`,
+    `rotate(${plat.rotation}deg)`,
+  ];
+  if (deformationActive(d)) {
+    if (d.rotationX !== 0 || d.rotationY !== 0)
+      morceaux.push(`perspective(${(d.perspective * k).toFixed(1)}px)`);
+    if (d.rotationX !== 0) morceaux.push(`rotateX(${d.rotationX}deg)`);
+    if (d.rotationY !== 0) morceaux.push(`rotateY(${d.rotationY}deg)`);
+    if (d.inclinaisonX !== 0) morceaux.push(`skewX(${d.inclinaisonX}deg)`);
+    if (d.inclinaisonY !== 0) morceaux.push(`skewY(${d.inclinaisonY}deg)`);
+    if (d.echelleX !== 1 || d.echelleY !== 1)
+      morceaux.push(`scale(${d.echelleX}, ${d.echelleY})`);
+  }
+  return morceaux.join(" ");
+};
+
+/**
+ * Matrice 2D de la déformation pour l'aperçu SVG, au format matrix(a b c d).
+ * Même ordre que le CSS. La perspective y est approchée par un écrasement
+ * en cosinus : rotationY écrase la largeur, rotationX écrase la hauteur.
+ * L'export Remotion, lui, fait la vraie perspective.
+ */
+export const matriceDeformation = (d: ValeursDeformation): [number, number, number, number] => {
+  const rad = (degres: number) => (degres * Math.PI) / 180;
+  // Matrice [a, b, c, d] : x' = a x + c y, y' = b x + d y.
+  const multiplier = (
+    m: [number, number, number, number],
+    n: [number, number, number, number],
+  ): [number, number, number, number] => [
+    m[0] * n[0] + m[2] * n[1],
+    m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3],
+    m[1] * n[2] + m[3] * n[3],
+  ];
+  let m: [number, number, number, number] = [
+    Math.cos(rad(d.rotationY)), 0, 0, Math.cos(rad(d.rotationX)),
+  ];
+  m = multiplier(m, [1, 0, Math.tan(rad(d.inclinaisonX)), 1]);
+  m = multiplier(m, [1, Math.tan(rad(d.inclinaisonY)), 0, 1]);
+  m = multiplier(m, [d.echelleX, 0, 0, d.echelleY]);
+  return m;
+};
+
+/**
+ * Décalage d'une lettre ou d'un mot posé en arc. rang dans la ligne,
+ * total unités dans la ligne, taille des lettres en px sur 1080.
+ * Courbure positive : milieu relevé, bords plus bas, lettres penchées
+ * vers l'extérieur. Le centre ne bouge pas, les deux bords descendent
+ * pareil. Même formule dans le rendu et dans l'aperçu.
+ */
+export const courbureUnite = (
+  rang: number,
+  total: number,
+  courbure: number,
+  tailleTexte: number,
+): { decalageY: number; rotation: number } => {
+  const ecart = rang - (total - 1) / 2;
+  const force = courbure / 100;
+  return {
+    decalageY: force * ecart * ecart * tailleTexte * 0.06,
+    rotation: force * ecart * 6,
+  };
+};
+
+/**
+ * Image de masque CSS pour un masque du cadre, en SVG encodé.
+ * Blanc visible, noir caché, bord adouci par un flou gaussien quand
+ * douceur est positive. largeur et hauteur sont celles du cadre réel,
+ * k convertit les px sur 1080. Même dessin que le masque SVG de
+ * l'aperçu serveur, donc même découpe.
+ */
+export const masqueCssUrl = (
+  masque: MasqueCadre,
+  largeur: number,
+  hauteur: number,
+  k: number,
+): string => {
+  const points = masque.points
+    .map((pt) => `${((pt.x / 100) * largeur).toFixed(1)},${((pt.y / 100) * hauteur).toFixed(1)}`)
+    .join(" ");
+  const sigma = masque.douceur * k;
+  const filtre = sigma > 0
+    ? `<defs><filter id="f" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${sigma.toFixed(2)}"/></filter></defs>`
+    : "";
+  const fond = masque.inverser
+    ? `<rect width="${largeur}" height="${hauteur}" fill="#fff"/><polygon points="${points}" fill="#000"/>`
+    : `<polygon points="${points}" fill="#fff"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${largeur}" height="${hauteur}" viewBox="0 0 ${largeur} ${hauteur}">${filtre}<g${sigma > 0 ? ` filter="url(#f)"` : ""}>${fond}</g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 };
 
 export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9 / 16): ElementAplati[] => {
@@ -204,6 +493,9 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           rotation: tp.rotation + v.rotation,
           opacite: tp.opacite * v.opacite,
           profondeur: tp.profondeur + (e.profondeur ?? 0),
+          // Étape 23 : seuls les masques des groupes contenants découpent
+          // l'enfant, jamais celui du parent suivi.
+          masques: ancetre?.masques ?? [],
         };
       } else if (ancetre) {
         const centre = poser(ancetre, { x: e.x + v.x, y: e.y + v.y }, ancetre.rotation, ancetre.echelle, rapport);
@@ -213,9 +505,10 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           rotation: ancetre.rotation + v.rotation,
           opacite: ancetre.opacite * v.opacite,
           profondeur: ancetre.profondeur + (e.profondeur ?? 0),
+          masques: ancetre.masques,
         };
       } else {
-        tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite, profondeur: e.profondeur ?? 0 };
+        tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite, profondeur: e.profondeur ?? 0, masques: [] };
       }
       memo.set(e.id, tr);
       return tr;
@@ -227,7 +520,13 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
       if (e.type === "groupe") {
         // Le groupe ne se dessine pas : ses enfants se dessinent à sa place,
         // empilés à l'endroit du groupe, dans leur propre ordre.
-        visiterNiveau(e.enfants, tr, monChemin);
+        // Étape 23 : le masque du groupe découpe tous ses enfants d'un bloc.
+        const masqueGroupe = masqueCadreDe(e, tr, tr.rotation, tr.echelle, t, rapport);
+        visiterNiveau(
+          e.enfants,
+          masqueGroupe ? { ...tr, masques: [...tr.masques, masqueGroupe] } : tr,
+          monChemin,
+        );
         continue;
       }
       const v = valeursElement(e.imagesCles, t);
@@ -248,6 +547,8 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
       };
       const arrivee = arriveeTrait(e);
       const fin = pointFinal(arrivee.x2, arrivee.y2);
+      // Étape 23 : masques hérités des groupes, plus le masque propre.
+      const masquePropre = masqueCadreDe(e, tr, tr.rotation, tr.echelle, t, rapport);
       sortie.push({
         plat: {
           element: e,
@@ -260,6 +561,8 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
           rotation: tr.rotation,
           opacite: tr.opacite,
           profondeur: tr.profondeur,
+          masques: masquePropre ? [...tr.masques, masquePropre] : tr.masques,
+          deformation: valeursDeformation(e.deformation, t),
         },
         chemin: monChemin,
         rang: rang++,
@@ -355,6 +658,13 @@ export const appliquerCamera = (
       points: plat.points.map((pt) => point(pt.x, pt.y)),
       echelle: plat.echelle * zoom,
       rotation: plat.rotation + rotation,
+      // Étape 23 : les polygones de masque suivent la caméra comme le
+      // reste, bord doux compris. Collé à l'écran, rien ne bouge.
+      masques: plat.masques.map((masque) => ({
+        ...masque,
+        points: masque.points.map((pt) => point(pt.x, pt.y)),
+        douceur: masque.douceur * zoom,
+      })),
     };
   });
 };

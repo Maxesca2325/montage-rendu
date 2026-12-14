@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type EffetParticules, type ElementLibre, type Fond3D, type ImageCleCamera, type Particules, type Plan } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { Curseur } from "./Effets";
 
@@ -18,6 +18,12 @@ import { Curseur } from "./Effets";
 // poussière, étincelles, pluie, neige ou personnalisé, puis on règle
 // nombre, débit, vitesse, gravité, vent, taille et durée de vie aux
 // curseurs. Lueur et ombre portée se posent sur l'élément choisi.
+// Étape 23 : masque libre et déformation. On pose un masque polygone sur
+// l'élément choisi, groupe compris, on choisit une forme prête ou on règle
+// chaque point aux curseurs, inversion et bord doux compris. La
+// déformation règle échelle non uniforme, inclinaison, perspective et
+// courbure du texte. Les images clés du masque et de la déformation,
+// posées par l'IA, se règlent une par une sans être cassées.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -102,6 +108,27 @@ const nouvelElementTexte = (id: string, ordre: number): ElementLibre => ({
   imagesCles: [],
   enfants: [],
 });
+
+// Étape 23 : formes prêtes du masque, points en % de la boîte de
+// l'élément. Le cercle est un polygone de 12 points.
+const FORMES_MASQUE: { nom: string; points: PointMasque[] }[] = [
+  { nom: "Rectangle", points: [{ x: 5, y: 5 }, { x: 95, y: 5 }, { x: 95, y: 95 }, { x: 5, y: 95 }] },
+  { nom: "Triangle", points: [{ x: 50, y: 2 }, { x: 98, y: 98 }, { x: 2, y: 98 }] },
+  { nom: "Losange", points: [{ x: 50, y: 0 }, { x: 100, y: 50 }, { x: 50, y: 100 }, { x: 0, y: 50 }] },
+  {
+    nom: "Cercle",
+    points: Array.from({ length: 12 }, (_, i) => {
+      const angle = (i / 12) * Math.PI * 2;
+      return { x: Math.round(50 + 48 * Math.cos(angle)), y: Math.round(50 + 48 * Math.sin(angle)) };
+    }),
+  },
+  { nom: "Bande penchée", points: [{ x: 0, y: 35 }, { x: 100, y: 15 }, { x: 100, y: 65 }, { x: 0, y: 85 }] },
+];
+
+const DEFORMATION_DEFAUT: Deformation = {
+  echelleX: 1, echelleY: 1, inclinaisonX: 0, inclinaisonY: 0,
+  rotationX: 0, rotationY: 0, courbure: 0, perspective: 900, imagesCles: [],
+};
 
 const NOMS_COURBES: Record<ImageCleCamera["courbe"], string> = {
   entree: "Entrée douce",
@@ -226,6 +253,110 @@ export const ReglagesSceneLibre: React.FC<{
       const cible = trouver(p.contenu.elements, element.id);
       if (cible) cible.particules = { effet: "poussiere", graine: 1, debut: 0, ...cible.particules, ...patch };
     });
+  };
+
+  // Étape 23 : masque libre de l'élément choisi. cleMasque vaut -1 pour la
+  // forme de base, sinon le rang de l'image clé réglée. pointMasque est le
+  // point réglé aux curseurs.
+  const [cleMasque, setCleMasque] = useState(-1);
+  const [pointMasque, setPointMasque] = useState(0);
+  const masque = element?.masqueLibre;
+  const clesMasque = masque?.imagesCles ?? [];
+  const indexCleMasque = cleMasque >= 0 && cleMasque < clesMasque.length ? cleMasque : -1;
+  const pointsEdites = masque
+    ? indexCleMasque >= 0
+      ? clesMasque[indexCleMasque].points
+      : masque.points
+    : [];
+  const indexPoint = Math.min(pointMasque, Math.max(0, pointsEdites.length - 1));
+  const pointEdite = pointsEdites[indexPoint];
+
+  const changerMasque = (patch: Partial<MasqueLibre>) => {
+    if (!element) return;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element.id);
+      if (cible?.masqueLibre) Object.assign(cible.masqueLibre, patch);
+    });
+  };
+
+  // Remplace les points de la forme réglée, base ou image clé choisie.
+  const changerPointsMasque = (points: PointMasque[]) => {
+    if (!element) return;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element.id);
+      if (!cible?.masqueLibre) return;
+      if (indexCleMasque >= 0) cible.masqueLibre.imagesCles[indexCleMasque].points = points;
+      else cible.masqueLibre.points = points;
+    });
+  };
+
+  const ajouterCleMasque = () => {
+    if (!masque) return;
+    memoriser();
+    const derniere = clesMasque[clesMasque.length - 1];
+    changerMasque({
+      imagesCles: [
+        ...clesMasque,
+        {
+          t: (derniere?.t ?? 0) + 1,
+          points: pointsEdites.map((pt) => ({ ...pt })),
+          courbe: "standard" as const,
+        },
+      ].sort((a, b) => a.t - b.t),
+    });
+    setCleMasque(clesMasque.length);
+  };
+
+  // Étape 23 : déformation de l'élément choisi, même principe d'images clés.
+  const [cleDeformation, setCleDeformation] = useState(-1);
+  const deformation = element?.deformation;
+  const clesDeformation = deformation?.imagesCles ?? [];
+  const indexCleDeformation =
+    cleDeformation >= 0 && cleDeformation < clesDeformation.length ? cleDeformation : -1;
+  const valeursDeformationEditees = deformation
+    ? indexCleDeformation >= 0
+      ? clesDeformation[indexCleDeformation]
+      : deformation
+    : null;
+
+  const changerDeformation = (patch: Partial<Deformation>) => {
+    if (!element) return;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element.id);
+      if (!cible?.deformation) return;
+      if (indexCleDeformation >= 0) {
+        const { perspective: _ignoree, imagesCles: _cles, ...reste } = patch;
+        Object.assign(cible.deformation.imagesCles[indexCleDeformation], reste);
+      } else {
+        Object.assign(cible.deformation, patch);
+      }
+    });
+  };
+
+  const ajouterCleDeformation = () => {
+    if (!deformation || !valeursDeformationEditees) return;
+    memoriser();
+    const derniere = clesDeformation[clesDeformation.length - 1];
+    const v = valeursDeformationEditees;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element!.id);
+      if (!cible?.deformation) return;
+      cible.deformation.imagesCles = [
+        ...cible.deformation.imagesCles,
+        {
+          t: (derniere?.t ?? 0) + 1,
+          echelleX: v.echelleX, echelleY: v.echelleY,
+          inclinaisonX: v.inclinaisonX, inclinaisonY: v.inclinaisonY,
+          rotationX: v.rotationX, rotationY: v.rotationY,
+          courbure: v.courbure, courbe: "standard" as const,
+        },
+      ].sort((a, b) => a.t - b.t);
+    });
+    setCleDeformation(clesDeformation.length);
   };
 
   // Met l'élément choisi dans un groupe neuf, à sa place : le groupe prend
@@ -428,7 +559,7 @@ export const ReglagesSceneLibre: React.FC<{
       <label>Éléments de la scène ({entrees.length})</label>
       <div className="puces">
         {entrees.map(({ element: e, profondeur }) => (
-          <button key={e.id} className={element?.id === e.id ? "actif" : ""} onClick={() => setChoisi(e.id)}>
+          <button key={e.id} className={element?.id === e.id ? "actif" : ""} onClick={() => { setChoisi(e.id); setCleMasque(-1); setPointMasque(0); setCleDeformation(-1); }}>
             {"› ".repeat(profondeur)}
             {libelle(e)}
             {e.type === "groupe" ? ` (${e.enfants.length})` : ""}
@@ -654,6 +785,271 @@ export const ReglagesSceneLibre: React.FC<{
                   </label>
                 </>
               ) : null}
+            </>
+          ) : null}
+
+
+          <label>Masque libre, polygone</label>
+          {!masque ? (
+            <>
+              <div className="puces">
+                <button
+                  onClick={() => {
+                    memoriser();
+                    changerElement({
+                      masqueLibre: {
+                        points: FORMES_MASQUE[2].points.map((pt) => ({ ...pt })),
+                        inverser: false,
+                        douceur: 0,
+                        imagesCles: [],
+                      },
+                    });
+                    setCleMasque(-1);
+                    setPointMasque(0);
+                  }}
+                >
+                  Ajouter un masque
+                </button>
+              </div>
+              <p className="discret">
+                Le masque découpe l'élément selon un polygone, en % de sa boîte.
+                {element.type === "groupe"
+                  ? " Sur ce groupe, il découpe tous ses enfants d'un bloc."
+                  : " Il suit l'élément, son parent et la caméra."}{" "}
+                L'IA peut animer le polygone point par point.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="puces">
+                <button className={indexCleMasque < 0 ? "actif" : ""} onClick={() => setCleMasque(-1)}>
+                  Forme de base
+                </button>
+                {clesMasque.map((cle, i) => (
+                  <button key={i} className={i === indexCleMasque ? "actif" : ""} onClick={() => setCleMasque(i)}>
+                    {String(cle.t).replace(".", ",")} s
+                  </button>
+                ))}
+                <button onClick={ajouterCleMasque}>+ Image clé</button>
+              </div>
+              {indexCleMasque >= 0 ? (
+                <>
+                  <Curseur libelle="Moment de cette forme (s)" valeur={clesMasque[indexCleMasque].t} min={0} max={30} pas={0.1} memoriser={memoriser} changer={(v) => changerMasque({ imagesCles: clesMasque.map((cle, i) => (i === indexCleMasque ? { ...cle, t: Math.round(v * 10) / 10 } : cle)) })} />
+                  <label>Vitesse pour arriver à cette forme</label>
+                  <div className="puces">
+                    {COURBES_NOMS.map((courbe) => (
+                      <button
+                        key={courbe}
+                        className={clesMasque[indexCleMasque].courbe === courbe ? "actif" : ""}
+                        onClick={() => {
+                          memoriser();
+                          changerMasque({ imagesCles: clesMasque.map((cle, i) => (i === indexCleMasque ? { ...cle, courbe } : cle)) });
+                        }}
+                      >
+                        {NOMS_COURBES[courbe]}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : clesMasque.length ? (
+                <p className="discret">
+                  Ce masque est animé par {clesMasque.length} image(s) clé(s) : la forme de base ne
+                  s'affiche pas, règle les formes aux moments ci-dessus.
+                </p>
+              ) : null}
+              <label>Forme prête, remplace les points réglés</label>
+              <div className="puces">
+                {FORMES_MASQUE.map((forme) => (
+                  <button
+                    key={forme.nom}
+                    onClick={() => {
+                      memoriser();
+                      changerPointsMasque(forme.points.map((pt) => ({ ...pt })));
+                      setPointMasque(0);
+                    }}
+                  >
+                    {forme.nom}
+                  </button>
+                ))}
+              </div>
+              <label>Points du polygone ({pointsEdites.length})</label>
+              <div className="puces">
+                {pointsEdites.map((_, i) => (
+                  <button key={i} className={i === indexPoint ? "actif" : ""} onClick={() => setPointMasque(i)}>
+                    Point {i + 1}
+                  </button>
+                ))}
+                <button
+                  onClick={() => {
+                    memoriser();
+                    const a = pointsEdites[pointsEdites.length - 1];
+                    const b = pointsEdites[0];
+                    changerPointsMasque([...pointsEdites, { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) }]);
+                    setPointMasque(pointsEdites.length);
+                  }}
+                >
+                  + Point
+                </button>
+              </div>
+              {pointEdite ? (
+                <>
+                  <Curseur libelle={`Point ${indexPoint + 1}, gauche droite (% de la boîte)`} valeur={pointEdite.x} min={-20} max={120} pas={1} memoriser={memoriser} changer={(v) => changerPointsMasque(pointsEdites.map((pt, i) => (i === indexPoint ? { ...pt, x: v } : pt)))} />
+                  <Curseur libelle={`Point ${indexPoint + 1}, haut bas (% de la boîte)`} valeur={pointEdite.y} min={-20} max={120} pas={1} memoriser={memoriser} changer={(v) => changerPointsMasque(pointsEdites.map((pt, i) => (i === indexPoint ? { ...pt, y: v } : pt)))} />
+                </>
+              ) : null}
+              <div className="puces">
+                <button className={!masque.inverser ? "actif" : ""} onClick={() => { memoriser(); changerMasque({ inverser: false }); }}>
+                  Garder l'intérieur
+                </button>
+                <button className={masque.inverser ? "actif" : ""} onClick={() => { memoriser(); changerMasque({ inverser: true }); }}>
+                  Inverser, creuser l'intérieur
+                </button>
+              </div>
+              <Curseur libelle="Bord doux du masque" valeur={masque.douceur} min={0} max={60} pas={1} memoriser={memoriser} changer={(v) => changerMasque({ douceur: v })} />
+              <p className="discret">
+                Points en % de la boîte : 0 et 0 en haut à gauche, 100 et 100 en bas à droite.
+                {element.type === "groupe" ? " La boîte est celle du groupe, tous les enfants sont découpés d'un bloc." : ""}
+                {" "}Bord doux 0 : bord net.
+              </p>
+              <div className="puces">
+                {pointsEdites.length > 3 ? (
+                  <button
+                    onClick={() => {
+                      memoriser();
+                      changerPointsMasque(pointsEdites.filter((_, i) => i !== indexPoint));
+                      setPointMasque(0);
+                    }}
+                  >
+                    Retirer ce point
+                  </button>
+                ) : null}
+                {indexCleMasque >= 0 ? (
+                  <button
+                    onClick={() => {
+                      memoriser();
+                      changerMasque({ imagesCles: clesMasque.filter((_, i) => i !== indexCleMasque) });
+                      setCleMasque(-1);
+                    }}
+                  >
+                    Retirer cette image clé
+                  </button>
+                ) : null}
+                <button
+                  className="danger"
+                  onClick={() => {
+                    memoriser();
+                    changerElement({ masqueLibre: undefined });
+                    setCleMasque(-1);
+                  }}
+                >
+                  Retirer le masque
+                </button>
+              </div>
+            </>
+          )}
+
+          <label>Déformation</label>
+          {element.type === "groupe" || element.type === "ligne" || element.type === "fleche" || element.type === "trace" || element.type === "particules" ? (
+            <p className="discret">
+              La déformation vaut pour un texte, un compteur, une image, un rectangle ou un cercle.
+              {element.type === "groupe" ? " Pour ce groupe, déforme ses enfants ou déplace le groupe d'un bloc." : ""}
+            </p>
+          ) : !deformation ? (
+            <>
+              <div className="puces">
+                <button
+                  onClick={() => {
+                    memoriser();
+                    changerElement({ deformation: { ...DEFORMATION_DEFAUT, imagesCles: [] } });
+                    setCleDeformation(-1);
+                  }}
+                >
+                  Ajouter une déformation
+                </button>
+              </div>
+              <p className="discret">
+                Échelle non uniforme, inclinaison, perspective comme une porte qui tourne
+                {element.type === "texte" || element.type === "compteur" ? ", et texte posé en arc" : ""}.
+                L'IA peut l'animer avec des images clés.
+              </p>
+            </>
+          ) : valeursDeformationEditees ? (
+            <>
+              <div className="puces">
+                <button className={indexCleDeformation < 0 ? "actif" : ""} onClick={() => setCleDeformation(-1)}>
+                  Valeurs de base
+                </button>
+                {clesDeformation.map((cle, i) => (
+                  <button key={i} className={i === indexCleDeformation ? "actif" : ""} onClick={() => setCleDeformation(i)}>
+                    {String(cle.t).replace(".", ",")} s
+                  </button>
+                ))}
+                <button onClick={ajouterCleDeformation}>+ Image clé</button>
+              </div>
+              {indexCleDeformation >= 0 ? (
+                <>
+                  <Curseur libelle="Moment de cette image (s)" valeur={clesDeformation[indexCleDeformation].t} min={0} max={30} pas={0.1} memoriser={memoriser} changer={(v) => modifier((p) => { if (p.contenu.type !== "scene-libre") return; const cible = trouver(p.contenu.elements, element.id); if (cible?.deformation) cible.deformation.imagesCles[indexCleDeformation].t = Math.round(v * 10) / 10; })} />
+                  <label>Vitesse pour arriver à cette image</label>
+                  <div className="puces">
+                    {COURBES_NOMS.map((courbe) => (
+                      <button
+                        key={courbe}
+                        className={clesDeformation[indexCleDeformation].courbe === courbe ? "actif" : ""}
+                        onClick={() => {
+                          memoriser();
+                          modifier((p) => { if (p.contenu.type !== "scene-libre") return; const cible = trouver(p.contenu.elements, element.id); if (cible?.deformation) cible.deformation.imagesCles[indexCleDeformation].courbe = courbe; });
+                        }}
+                      >
+                        {NOMS_COURBES[courbe]}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : clesDeformation.length ? (
+                <p className="discret">
+                  Cette déformation est animée par {clesDeformation.length} image(s) clé(s) : les
+                  valeurs de base ne s'affichent pas, règle les images aux moments ci-dessus.
+                </p>
+              ) : null}
+              <Curseur libelle="Échelle horizontale" valeur={valeursDeformationEditees.echelleX} min={0.2} max={2.5} pas={0.05} memoriser={memoriser} changer={(v) => changerDeformation({ echelleX: v })} />
+              <Curseur libelle="Échelle verticale" valeur={valeursDeformationEditees.echelleY} min={0.2} max={2.5} pas={0.05} memoriser={memoriser} changer={(v) => changerDeformation({ echelleY: v })} />
+              <Curseur libelle="Inclinaison, haut penché (°)" valeur={valeursDeformationEditees.inclinaisonX} min={-45} max={45} pas={1} memoriser={memoriser} changer={(v) => changerDeformation({ inclinaisonX: v })} />
+              <Curseur libelle="Inclinaison, côté penché (°)" valeur={valeursDeformationEditees.inclinaisonY} min={-45} max={45} pas={1} memoriser={memoriser} changer={(v) => changerDeformation({ inclinaisonY: v })} />
+              <Curseur libelle="Perspective, bascule haut bas (°)" valeur={valeursDeformationEditees.rotationX} min={-70} max={70} pas={1} memoriser={memoriser} changer={(v) => changerDeformation({ rotationX: v })} />
+              <Curseur libelle="Perspective, porte qui tourne (°)" valeur={valeursDeformationEditees.rotationY} min={-70} max={70} pas={1} memoriser={memoriser} changer={(v) => changerDeformation({ rotationY: v })} />
+              <Curseur libelle="Distance de l'œil, perspective" valeur={deformation.perspective} min={300} max={2000} pas={50} memoriser={memoriser} changer={(v) => modifier((p) => { if (p.contenu.type !== "scene-libre") return; const cible = trouver(p.contenu.elements, element.id); if (cible?.deformation) cible.deformation.perspective = v; })} />
+              {element.type === "texte" || element.type === "compteur" ? (
+                <Curseur libelle="Courbure, texte en arc" valeur={valeursDeformationEditees.courbure} min={-100} max={100} pas={1} memoriser={memoriser} changer={(v) => changerDeformation({ courbure: v })} />
+              ) : null}
+              <p className="discret">
+                Perspective : plus la distance de l'œil est petite, plus l'effet est fort.
+                {element.type === "texte" || element.type === "compteur"
+                  ? " Courbure positive : milieu relevé, bords plus bas."
+                  : " La courbure en arc vaut pour un texte ou un compteur."}
+              </p>
+              <div className="puces">
+                {indexCleDeformation >= 0 ? (
+                  <button
+                    onClick={() => {
+                      memoriser();
+                      modifier((p) => { if (p.contenu.type !== "scene-libre") return; const cible = trouver(p.contenu.elements, element.id); if (cible?.deformation) cible.deformation.imagesCles.splice(indexCleDeformation, 1); });
+                      setCleDeformation(-1);
+                    }}
+                  >
+                    Retirer cette image clé
+                  </button>
+                ) : null}
+                <button
+                  className="danger"
+                  onClick={() => {
+                    memoriser();
+                    changerElement({ deformation: undefined });
+                    setCleDeformation(-1);
+                  }}
+                >
+                  Retirer la déformation
+                </button>
+              </div>
             </>
           ) : null}
 

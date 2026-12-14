@@ -5,7 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
-import { COURBES_LIBRES, clipRevelation, longueurTrace, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
+import { COURBES_LIBRES, clipRevelation, courbureUnite, deformationActive, longueurTrace, matriceDeformation, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -212,7 +212,11 @@ export async function rendreApercuPng(
       const cxE = (plat.x / 100) * w;
       const cyE = (plat.y / 100) * h;
       const op = plat.opacite.toFixed(2);
-      const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${plat.rotation}) scale(${plat.echelle})`;
+      // Étape 23 : déformation en matrice 2D, même ordre que le CSS du
+      // rendu. La perspective y est approchée en écrasement, voir
+      // matriceDeformation. Le masque, lui, est posé après, dans le cadre.
+      const matrice = deformationActive(plat.deformation) ? matriceDeformation(plat.deformation) : null;
+      const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${plat.rotation}) scale(${plat.echelle})${matrice ? ` matrix(${matrice.map((v) => v.toFixed(4)).join(" ")} 0 0)` : ""}`;
       const clip = e.revelation ? ` clip-path="inset(0)" data-clip="${esc(clipRevelation(e.revelation.direction, progression(tDansPlan, e.revelation)))}"` : "";
       if (e.type === "trace") {
         const pts = plat.points.map((pt) => ({ x: (pt.x / 100) * w, y: (pt.y / 100) * h }));
@@ -268,14 +272,62 @@ export async function rendreApercuPng(
             : [...e.texte].slice(0, unitesVisibles(e.texte, "lettre", e.texteDebut, e.textePas, tDansPlan)).join("");
       const lignes = texteAffiche.split("\n");
       const taille = e.tailleTexte * k;
-      return `<g opacity="${op}" transform="${trans}">${lignes.map((l, i) => `<text x="0" y="${((i - (lignes.length - 1) / 2) * taille * 1.12).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${taille.toFixed(1)}" font-weight="${e.gras ? 800 : 400}" fill="${esc(e.couleur)}">${esc(l)}</text>`).join("")}</g>`;
+      const communTexte = `text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${taille.toFixed(1)}" font-weight="${e.gras ? 800 : 400}" fill="${esc(e.couleur)}"`;
+      // Étape 23 : texte en arc, même formule que le rendu. Les positions
+      // des lettres sont approchées à la largeur moyenne d'une lettre,
+      // la police de l'aperçu n'est pas celle de l'export.
+      if (plat.deformation.courbure !== 0) {
+        const posees = lignes.map((ligne, li) => {
+          const unites = e.texteMode === "mot" && e.type !== "compteur"
+            ? ligne.split(/\s+/).filter(Boolean)
+            : [...ligne];
+          const largeurUnite = (u: string) => (e.texteMode === "mot" && e.type !== "compteur" ? [...u].length * taille * 0.58 + taille * 0.3 : /^\s+$/.test(u) ? taille * 0.3 : taille * 0.58);
+          const totale = unites.reduce((somme, u) => somme + largeurUnite(u), 0);
+          let curseur = -totale / 2;
+          const yLigne = (li - (lignes.length - 1) / 2) * taille * 1.12;
+          return unites.map((u, rang) => {
+            const lu = largeurUnite(u);
+            const x = curseur + lu / 2;
+            curseur += lu;
+            const arc = courbureUnite(rang, unites.length, plat.deformation.courbure, e.tailleTexte);
+            const y = yLigne + arc.decalageY * k;
+            return `<text x="0" y="0" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${arc.rotation.toFixed(2)})" ${communTexte}>${esc(u)}</text>`;
+          }).join("");
+        }).join("");
+        return `<g opacity="${op}" transform="${trans}">${posees}</g>`;
+      }
+      return `<g opacity="${op}" transform="${trans}">${lignes.map((l, i) => `<text x="0" y="${((i - (lignes.length - 1) / 2) * taille * 1.12).toFixed(1)}" ${communTexte}>${esc(l)}</text>`).join("")}</g>`;
+    };
+    // Étape 23 : masques polygones du cadre, mêmes points, même inversion
+    // et même bord doux que le mask CSS du rendu Remotion.
+    const masquesSvg: string[] = [];
+    const appliquerMasques = (plat: ReturnType<typeof sceneAplatie>[number], inner: string): string => {
+      let sortie = inner;
+      for (const masque of plat.masques) {
+        const id = `masque-${masquesSvg.length}`;
+        const points = masque.points
+          .map((pt) => `${((pt.x / 100) * w).toFixed(1)},${((pt.y / 100) * h).toFixed(1)}`)
+          .join(" ");
+        const sigma = masque.douceur * k;
+        const filtre = sigma > 0
+          ? `<filter id="${id}-flou" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${sigma.toFixed(2)}"/></filter>`
+          : "";
+        const fond = masque.inverser
+          ? `<rect width="${w}" height="${h}" fill="#fff"/><polygon points="${points}" fill="#000"/>`
+          : `<polygon points="${points}" fill="#fff"/>`;
+        masquesSvg.push(
+          `${filtre}<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}"><g${sigma > 0 ? ` filter="url(#${id}-flou)"` : ""}>${fond}</g></mask>`,
+        );
+        sortie = `<g mask="url(#${id})">${sortie}</g>`;
+      }
+      return sortie;
     };
     const morceaux = sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h)
       .map((plat) => {
         const inner = dessiner(plat);
         if (!inner) return "";
         const e = plat.element;
-        if (!e.lueur && !e.ombre) return inner;
+        if (!e.lueur && !e.ombre) return appliquerMasques(plat, inner);
         const id = `lumiere-${filtres.length}`;
         const ombres: string[] = [];
         if (e.ombre)
@@ -287,10 +339,11 @@ export async function rendreApercuPng(
             `<feDropShadow dx="0" dy="0" stdDeviation="${((e.lueur.rayon * k) / 2).toFixed(1)}" flood-color="${esc(e.lueur.couleur ?? e.couleur)}" flood-opacity="${e.lueur.intensite}"/>`,
           );
         filtres.push(`<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%">${ombres.join("")}</filter>`);
-        return `<g filter="url(#${id})">${inner}</g>`;
+        return appliquerMasques(plat, `<g filter="url(#${id})">${inner}</g>`);
       })
       .join("");
-    return (filtres.length ? `<defs>${filtres.join("")}</defs>` : "") + morceaux;
+    const defs = [...filtres, ...masquesSvg];
+    return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + morceaux;
   })() : "";
 
   const guidesSvg = estVertical

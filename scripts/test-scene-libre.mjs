@@ -1,6 +1,6 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, clipRevelation, compterElements, couleurAvecOpacite, elementsTries, facteurProfondeur, filtreLumiere, longueurTrace, particulesA, progression, reglagesParticules, sceneAplatie, texteCompteur, unitesVisibles, valeursCamera, valeursElement } from "../src/sceneLibreLogique.ts";
+import { COURBES_LIBRES, DEFORMATION_NEUTRE, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, clipRevelation, compterElements, couleurAvecOpacite, courbureUnite, deformationActive, elementsTries, facteurProfondeur, filtreLumiere, longueurTrace, masqueCadreDe, masqueCssUrl, matriceDeformation, particulesA, pointsMasqueA, polygoneCadre, progression, reechantillonnerPolygone, reglagesParticules, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursCamera, valeursDeformation, valeursElement } from "../src/sceneLibreLogique.ts";
 import { NOMBRE_PARTICULES_DEFAUT, verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 
@@ -438,6 +438,199 @@ if (ok22.ok) {
   const lune = c0.elements.find((e) => e.id === "lune");
   verifier("exemple : lune avec lueur, titre avec ombre",
     !!lune.lueur && !!c0.elements.find((e) => e.id === "titre").ombre);
+}
+
+
+// Étape 23 : masques libres et déformation.
+const losange = [{ x: 50, y: 0 }, { x: 100, y: 50 }, { x: 50, y: 100 }, { x: 0, y: 50 }];
+const carre = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+const masqueAnime = {
+  points: losange, inverser: false, douceur: 0,
+  imagesCles: [
+    { t: 0, points: losange, courbe: "lineaire" },
+    { t: 2, points: carre, courbe: "lineaire" },
+  ],
+};
+verifier("masque sans image clé : forme de base",
+  JSON.stringify(pointsMasqueA({ points: losange, inverser: false, douceur: 0, imagesCles: [] }, 3)) === JSON.stringify(losange));
+verifier("masque avant la première forme", pointsMasqueA(masqueAnime, -1)[0].y === 0);
+verifier("masque après la dernière forme", pointsMasqueA(masqueAnime, 9)[0].x === 0);
+const masqueMilieu = pointsMasqueA(masqueAnime, 1);
+verifier("masque au milieu : chaque point à moitié du chemin",
+  proche(masqueMilieu[0].x, 25) && proche(masqueMilieu[0].y, 0)
+  && proche(masqueMilieu[1].x, 100) && proche(masqueMilieu[1].y, 25)
+  && proche(masqueMilieu[2].x, 75) && proche(masqueMilieu[3].y, 75));
+// Formes de nombres de points différents : rééchantillonnage point par point.
+const triangle = [{ x: 50, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+verifier("rééchantillonner garde les sommets et ajoute entre eux",
+  reechantillonnerPolygone(triangle, 6).length === 6
+  && reechantillonnerPolygone(triangle, 6)[0].x === 50
+  && proche(reechantillonnerPolygone(triangle, 6)[1].x, 75)
+  && proche(reechantillonnerPolygone(triangle, 6)[1].y, 50));
+verifier("rééchantillonner au même nombre : copie inchangée",
+  JSON.stringify(reechantillonnerPolygone(losange, 4)) === JSON.stringify(losange));
+const masqueMorph = {
+  points: triangle, inverser: false, douceur: 0,
+  imagesCles: [
+    { t: 0, points: triangle, courbe: "lineaire" },
+    { t: 2, points: losange, courbe: "lineaire" },
+  ],
+};
+verifier("triangle vers losange : 4 points interpolés",
+  pointsMasqueA(masqueMorph, 1).length === 4
+  && proche(pointsMasqueA(masqueMorph, 2)[1].x, 100)
+  && pointsMasqueA(masqueMorph, 0).length === 3);
+
+// Polygone de boîte posé dans le cadre : centre, taille, rotation, échelle.
+const polyCadre = polygoneCadre(losange, { x: 50, y: 50 }, 80, 40, 0, 1, 1);
+verifier("polygone posé dans le cadre",
+  polyCadre[0].x === 50 && polyCadre[0].y === 30 && polyCadre[1].x === 90 && polyCadre[1].y === 50);
+const polyTourne = polygoneCadre(losange, { x: 50, y: 50 }, 80, 40, 90, 1, 1);
+verifier("polygone tourné avec l'élément", proche(polyTourne[0].x, 70, 1e-9) && proche(polyTourne[0].y, 50, 1e-9));
+verifier("sans masque : pas de masque cadre",
+  masqueCadreDe(base("a"), { x: 50, y: 50 }, 0, 1, 0, 1) === undefined);
+const masqueDoux = masqueCadreDe(
+  base("a", { largeur: 80, hauteur: 40, masqueLibre: { points: losange, inverser: true, douceur: 12, imagesCles: [] } }),
+  { x: 50, y: 50 }, 0, 2, 0, 1,
+);
+verifier("inversion et douceur à l'échelle", masqueDoux.inverser === true && masqueDoux.douceur === 24);
+
+// Aplatissement : masque propre, masque de groupe transmis, parent non transmis.
+const masqueDe = (elements, id, t = 0, camera = undefined) =>
+  sceneAplatie(elements, camera, t, 1).find((e) => e.element.id === id).masques;
+const elementMasque = [base("a", { x: 50, y: 50, largeur: 80, hauteur: 40, masqueLibre: { points: losange, inverser: false, douceur: 0, imagesCles: [] } })];
+verifier("masque propre aplati dans le cadre",
+  masqueDe(elementMasque, "a").length === 1 && masqueDe(elementMasque, "a")[0].points[1].x === 90);
+verifier("sans masque : liste vide", masqueDe([base("a")], "a").length === 0);
+const groupeMasque = [base("g", { type: "groupe", x: 50, y: 50, largeur: 80, hauteur: 40,
+  masqueLibre: { points: losange, inverser: false, douceur: 6, imagesCles: [] },
+  enfants: [base("dedans", { x: 0, y: 0 }), base("dedans2", { x: 10, y: 0, masqueLibre: { points: carre, inverser: false, douceur: 0, imagesCles: [] } })] })];
+verifier("masque de groupe transmis à l'enfant",
+  masqueDe(groupeMasque, "dedans").length === 1 && masqueDe(groupeMasque, "dedans")[0].points[0].y === 30);
+verifier("masque de groupe plus masque propre : les deux se croisent",
+  masqueDe(groupeMasque, "dedans2").length === 2);
+const parentMasque = [
+  base("p", { x: 50, y: 50, largeur: 80, hauteur: 40, masqueLibre: { points: losange, inverser: false, douceur: 0, imagesCles: [] } }),
+  base("e", { parent: "p", x: 0, y: 0 }),
+];
+verifier("masque du parent non transmis à l'enfant suivi", masqueDe(parentMasque, "e").length === 0);
+// Masque animé dans l'aplatissement, et sous caméra.
+const animeAplati = [base("a", { x: 50, y: 50, largeur: 100, hauteur: 100, masqueLibre: masqueAnime })];
+verifier("masque animé aplati au milieu", proche(masqueDe(animeAplati, "a", 1)[0].points[0].x, 25));
+const masqueZoom = masqueDe(elementMasque, "a", 0, camFixe);
+verifier("masque sous caméra zoom 2", masqueZoom[0].points[1].x === 110);
+const masqueColle = masqueDe([base("a", { x: 50, y: 20, largeur: 80, hauteur: 40, profondeur: -2, masqueLibre: { points: losange, inverser: false, douceur: 0, imagesCles: [] } })], "a", 0, camFixe);
+verifier("masque collé à l'écran sous zoom", masqueColle[0].points[1].x === 90);
+
+// Image de masque CSS : blanc visible, inversion, bord doux.
+const urlMasque = decodeURIComponent(masqueCssUrl({ points: losange, inverser: false, douceur: 0 }, 1080, 1920, 1));
+verifier("masque CSS : polygone blanc, pas de flou",
+  urlMasque.includes('fill="#fff"') && !urlMasque.includes("feGaussianBlur"));
+const urlInverse = decodeURIComponent(masqueCssUrl({ points: losange, inverser: true, douceur: 10 }, 1080, 1920, 0.5));
+verifier("masque CSS inversé et bord doux",
+  urlInverse.includes('fill="#000"') && urlInverse.includes('stdDeviation="5.00"'));
+
+// Déformation : valeurs, interpolation, transform, matrice, courbure.
+verifier("sans déformation : neutre",
+  JSON.stringify(valeursDeformation(undefined, 1)) === JSON.stringify(DEFORMATION_NEUTRE)
+  && !deformationActive(DEFORMATION_NEUTRE));
+const defBase = { ...DEFORMATION_NEUTRE, echelleX: 1.5, inclinaisonX: -10, imagesCles: [] };
+verifier("déformation de base fixe", valeursDeformation(defBase, 3).echelleX === 1.5);
+const defAnimee = { ...DEFORMATION_NEUTRE, perspective: 800, imagesCles: [
+  { t: 0, echelleX: 1, echelleY: 1, inclinaisonX: 0, inclinaisonY: 0, rotationX: 0, rotationY: -60, courbure: 0, courbe: "lineaire" },
+  { t: 2, echelleX: 2, echelleY: 0.5, inclinaisonX: 20, inclinaisonY: 0, rotationX: 0, rotationY: 0, courbure: 40, courbe: "lineaire" },
+] };
+const defMilieu = valeursDeformation(defAnimee, 1);
+verifier("déformation au milieu : moitié du chemin",
+  proche(defMilieu.echelleX, 1.5) && proche(defMilieu.echelleY, 0.75)
+  && proche(defMilieu.rotationY, -30) && proche(defMilieu.courbure, 20)
+  && defMilieu.perspective === 800);
+verifier("déformation avant et après les clés",
+  valeursDeformation(defAnimee, -1).rotationY === -60 && valeursDeformation(defAnimee, 9).echelleX === 2);
+const platDef = sceneAplatie([base("a", { type: "texte", texte: "Salut", deformation: defAnimee })], undefined, 1, 1)[0];
+verifier("déformation résolue dans l'aplatissement", proche(platDef.deformation.echelleX, 1.5));
+const cssDef = transformElementCSS(platDef, 0.5);
+verifier("transform CSS : perspective avant rotationY, inclinaison, échelle non uniforme",
+  cssDef.includes("perspective(400.0px) rotateY(-30deg)")
+  && cssDef.includes("skewX(10deg)") && cssDef.includes("scale(1.5, 0.75)"));
+const platNeutre = sceneAplatie([base("a")], undefined, 0, 1)[0];
+verifier("transform sans déformation inchangé",
+  transformElementCSS(platNeutre, 1) === "translate(-50%, -50%) scale(1) rotate(0deg)");
+verifier("matrice neutre : identité",
+  JSON.stringify(matriceDeformation(DEFORMATION_NEUTRE)) === JSON.stringify([1, 0, 0, 1]));
+const matriceEchelle = matriceDeformation({ ...DEFORMATION_NEUTRE, echelleX: 2, echelleY: 0.5 });
+verifier("matrice échelle non uniforme", matriceEchelle[0] === 2 && matriceEchelle[3] === 0.5);
+const matricePorte = matriceDeformation({ ...DEFORMATION_NEUTRE, rotationY: 60 });
+verifier("matrice perspective approchée en cosinus", proche(matricePorte[0], 0.5, 1e-9) && matricePorte[3] === 1);
+const matricePenche = matriceDeformation({ ...DEFORMATION_NEUTRE, inclinaisonX: 45 });
+verifier("matrice inclinaison en tangente", proche(matricePenche[2], 1, 1e-9));
+verifier("courbure : centre immobile, bords pareils, signe inversé",
+  courbureUnite(2, 5, 50, 64).decalageY === 0
+  && courbureUnite(0, 5, 50, 64).decalageY === courbureUnite(4, 5, 50, 64).decalageY
+  && courbureUnite(0, 5, 50, 64).decalageY > 0
+  && courbureUnite(0, 5, -50, 64).decalageY < 0
+  && courbureUnite(4, 5, 50, 64).rotation > 0 && courbureUnite(0, 5, 50, 64).rotation < 0);
+
+// Schéma : masque et déformation valides, refus clairs, ancien projet valide.
+verifier("masque losange valide, défauts remplis", (() => {
+  const r = verifierProjet(projetScene([{ id: "a", type: "image", src: "https://exemple.fr/a.jpg", masqueLibre: { points: losange } }]));
+  const m = r.ok && r.projet.plans[0].contenu.elements[0].masqueLibre;
+  return r.ok && m.inverser === false && m.douceur === 0 && m.imagesCles.length === 0;
+})());
+verifier("masque de groupe valide", verifierProjet(projetScene([
+  { id: "g", type: "groupe", masqueLibre: { points: losange }, enfants: [{ id: "a", type: "cercle" }] },
+])).ok);
+verifier("masque à 2 points refusé", !verifierProjet(projetScene([
+  { id: "a", type: "cercle", masqueLibre: { points: [{ x: 0, y: 0 }, { x: 50, y: 50 }] } },
+])).ok);
+verifier("douceur hors bornes refusée", !verifierProjet(projetScene([
+  { id: "a", type: "cercle", masqueLibre: { points: losange, douceur: 200 } },
+])).ok);
+verifier("déformation texte valide, défauts remplis", (() => {
+  const r = verifierProjet(projetScene([{ id: "a", type: "texte", texte: "Salut", deformation: { courbure: 40 } }]));
+  const d = r.ok && r.projet.plans[0].contenu.elements[0].deformation;
+  return r.ok && d.echelleX === 1 && d.perspective === 900 && d.courbure === 40;
+})());
+verifier("déformation sur groupe refusée", !verifierProjet(projetScene([
+  { id: "g", type: "groupe", deformation: { echelleX: 2 }, enfants: [{ id: "a", type: "cercle" }] },
+])).ok);
+verifier("déformation sur particules refusée", !verifierProjet(projetScene([
+  { id: "a", type: "particules", deformation: { echelleX: 2 } },
+])).ok);
+verifier("courbure sur image refusée", !verifierProjet(projetScene([
+  { id: "a", type: "image", src: "https://exemple.fr/a.jpg", deformation: { courbure: 40 } },
+])).ok);
+verifier("échelle de déformation hors bornes refusée", !verifierProjet(projetScene([
+  { id: "a", type: "texte", texte: "Salut", deformation: { echelleX: 20 } },
+])).ok);
+const ancien23 = verifierProjet(projetScene([{ id: "a", type: "cercle" }]));
+verifier("ancien projet sans masque ni déformation valide",
+  ancien23.ok && ancien23.projet.plans[0].contenu.elements[0].masqueLibre === undefined
+  && ancien23.projet.plans[0].contenu.elements[0].deformation === undefined);
+
+// Exemple de l'étape 23 : valide, le losange s'ouvre, la perspective se
+// redresse, le trou inversé grandit.
+const exemple23 = JSON.parse(readFileSync(new URL("../projets/exemple-masques-deformation.json", import.meta.url), "utf8"));
+const ok23 = verifierProjet(exemple23);
+verifier("exemple masques et déformation valide", ok23.ok, ok23.ok ? "" : ok23.erreurs.join(" ; "));
+if (ok23.ok) {
+  const c23a = ok23.projet.plans[0].contenu;
+  const carteDebut = sceneAplatie(c23a.elements, c23a.camera, 0.4, 9 / 16).find((e) => e.element.id === "carte-fond");
+  const carteFin = sceneAplatie(c23a.elements, c23a.camera, 2.2, 9 / 16).find((e) => e.element.id === "carte-fond");
+  const largeurMasque = (plat) => Math.max(...plat.masques[0].points.map((pt) => pt.x)) - Math.min(...plat.masques[0].points.map((pt) => pt.x));
+  verifier("le masque de groupe s'ouvre", largeurMasque(carteFin) > largeurMasque(carteDebut) * 2);
+  const titreArc = sceneAplatie(c23a.elements, c23a.camera, 1, 9 / 16).find((e) => e.element.id === "titre-arc");
+  verifier("titre en arc dans l'exemple", titreArc.deformation.courbure === 55);
+  const c23b = ok23.projet.plans[1].contenu;
+  const afficheDebut = sceneAplatie(c23b.elements, c23b.camera, 0.3, 9 / 16).find((e) => e.element.id === "affiche");
+  const afficheFin = sceneAplatie(c23b.elements, c23b.camera, 2, 9 / 16).find((e) => e.element.id === "affiche");
+  verifier("l'affiche se redresse en perspective",
+    afficheDebut.deformation.rotationY === -52 && afficheFin.deformation.rotationY === -14);
+  const c23c = ok23.projet.plans[2].contenu;
+  const rideauDebut = sceneAplatie(c23c.elements, c23c.camera, 0.4, 9 / 16).find((e) => e.element.id === "rideau");
+  const rideauFin = sceneAplatie(c23c.elements, c23c.camera, 2.4, 9 / 16).find((e) => e.element.id === "rideau");
+  verifier("masque inversé : le trou grandit",
+    rideauDebut.masques[0].inverser === true && largeurMasque(rideauFin) > largeurMasque(rideauDebut) * 2);
 }
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe");

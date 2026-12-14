@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
 import { TEXTE } from "./animations";
-import { clipRevelation, filtreLumiere, longueurTrace, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
+import { clipRevelation, courbureUnite, filtreLumiere, longueurTrace, masqueCssUrl, particulesA, progression, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
@@ -10,7 +10,9 @@ import { clipRevelation, filtreLumiere, longueurTrace, particulesA, progression,
 
 // Étape 20 : l'élément arrive aplati, position finale dans le cadre,
 // parentage et groupes déjà calculés par aplatirElements.
-const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) => {
+// Étape 23 : la déformation entre dans le transform des éléments en boîte,
+// et le masque polygone découpe le dessin fini, dans ElementVue ci-dessous.
+const ElementDessin: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) => {
   const { element } = plat;
   const { width, height } = useVideoConfig();
   const k = width / 1080;
@@ -140,24 +142,91 @@ const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) =
         whiteSpace: "pre-wrap",
       }}
     >
-      {element.type === "compteur" && element.compteur
-        ? texteCompteur(element.compteur, t)
-        : element.texteMode === "aucun"
-          ? element.texte
-          : (() => {
-              const unites = element.texteMode === "mot" ? element.texte.split(/(\s+)/) : [...element.texte];
-              const visibles = unitesVisibles(element.texte, element.texteMode, element.texteDebut, element.textePas, t);
-              let rang = 0;
-              return unites.map((u, i) => {
-                if (element.texteMode === "mot" && /^\s+$/.test(u)) return u;
-                rang++;
-                return (
-                  <span key={i} style={{ opacity: rang <= visibles ? 1 : 0 }}>{u}</span>
-                );
-              });
-            })()}
+      {(() => {
+        const affiche = element.type === "compteur" && element.compteur
+          ? texteCompteur(element.compteur, t)
+          : element.texte;
+        const visibles = element.type === "compteur"
+          ? Number.MAX_SAFE_INTEGER
+          : unitesVisibles(element.texte, element.texteMode, element.texteDebut, element.textePas, t);
+        // Étape 23 : texte en arc. Chaque lettre ou chaque mot se pose
+        // avec le décalage de courbureUnite, même formule que l'aperçu.
+        if (plat.deformation.courbure !== 0) {
+          let rangGlobal = 0;
+          return affiche.split("\n").map((ligne, li) => {
+            const unites = element.texteMode === "mot" && element.type !== "compteur"
+              ? ligne.split(/(\s+)/).filter((u) => u.length > 0)
+              : [...ligne];
+            const vraies = unites.filter((u) => !/^\s+$/.test(u));
+            let rangLigne = -1;
+            return (
+              <div key={li}>
+                {unites.map((u, i) => {
+                  if (/^\s+$/.test(u))
+                    return <span key={i} style={{ display: "inline-block", width: "0.3em" }} />;
+                  rangLigne++;
+                  rangGlobal++;
+                  const arc = courbureUnite(rangLigne, vraies.length, plat.deformation.courbure, element.tailleTexte);
+                  return (
+                    <span
+                      key={i}
+                      style={{
+                        display: "inline-block",
+                        opacity: rangGlobal <= visibles ? 1 : 0,
+                        transform: `translateY(${(arc.decalageY * k).toFixed(1)}px) rotate(${arc.rotation.toFixed(2)}deg)`,
+                      }}
+                    >
+                      {u}
+                    </span>
+                  );
+                })}
+              </div>
+            );
+          });
+        }
+        if (element.type === "compteur" || element.texteMode === "aucun") return affiche;
+        const unites = element.texteMode === "mot" ? element.texte.split(/(\s+)/) : [...element.texte];
+        let rang = 0;
+        return unites.map((u, i) => {
+          if (element.texteMode === "mot" && /^\s+$/.test(u)) return u;
+          rang++;
+          return (
+            <span key={i} style={{ opacity: rang <= visibles ? 1 : 0 }}>{u}</span>
+          );
+        });
+      })()}
     </div>
   );
+};
+
+// Étape 23 : découpe par les masques du cadre. Chaque masque est une image
+// SVG posée en mask CSS sur tout le cadre, polygone final déjà calculé par
+// aplatirElements et la caméra. Plusieurs masques : couches emboîtées, la
+// partie visible passe tous les masques. Bord doux et inversion compris.
+const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) => {
+  const { width, height } = useVideoConfig();
+  const k = width / 1080;
+  let dessin = <ElementDessin plat={plat} t={t} />;
+  for (const masque of plat.masques) {
+    const url = masqueCssUrl(masque, width, height, k);
+    dessin = (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          WebkitMaskImage: url,
+          maskImage: url,
+          WebkitMaskSize: "100% 100%",
+          maskSize: "100% 100%",
+          WebkitMaskRepeat: "no-repeat",
+          maskRepeat: "no-repeat",
+        }}
+      >
+        {dessin}
+      </div>
+    );
+  }
+  return dessin;
 };
 
 export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleurs; duree: number }> = ({

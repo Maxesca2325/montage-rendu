@@ -228,6 +228,88 @@ export const schemaOmbre = z.object({
 });
 export type Ombre = z.infer<typeof schemaOmbre>;
 
+// Étape 23 : masque libre en polygone, animé point par point.
+//
+// Le polygone découpe l'élément : seule la partie dans le polygone reste
+// visible, ou l'inverse avec inverser. Les points sont en % de la boîte de
+// l'élément (largeur et hauteur) : 0 et 0 en haut à gauche de la boîte,
+// 100 et 100 en bas à droite, au-delà accepté. Pour un groupe, la boîte est
+// celle du groupe et le masque découpe tous ses enfants d'un bloc, comme
+// une précomposition masquée. Le masque suit l'élément, son parent, son
+// groupe et la caméra, car le polygone final est calculé dans
+// aplatirElements (src/sceneLibreLogique.ts).
+//
+// Animation : imagesCles donne une forme du polygone à un instant t, en
+// secondes depuis le début du plan. Entre deux formes, chaque point voyage
+// vers le point de même rang, avec la courbe de la forme d'arrivée. Les
+// formes peuvent avoir un nombre de points différent : la plus courte est
+// rééchantillonnée point par point, un triangle peut donc devenir un
+// losange. Sans image clé, le polygone de points reste fixe.
+// douceur : adoucissement du bord, en px sur 1080 de large. 0 : bord net.
+export const schemaPointMasque = z.object({
+  x: z.number().min(-100).max(200),
+  y: z.number().min(-100).max(200),
+});
+export type PointMasque = z.infer<typeof schemaPointMasque>;
+
+export const schemaImageCleMasque = z.object({
+  t: z.number().min(0).max(60 * 60),
+  points: z.array(schemaPointMasque).min(3).max(40),
+  // Courbe utilisée pour arriver à cette forme.
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+export type ImageCleMasque = z.infer<typeof schemaImageCleMasque>;
+
+export const schemaMasqueLibre = z.object({
+  // Forme de base du polygone, au moins 3 points, dans l'ordre du tour.
+  points: z.array(schemaPointMasque).min(3).max(40),
+  // Inverser : c'est l'intérieur du polygone qui devient transparent.
+  inverser: z.boolean().default(false),
+  // Bord doux, en px sur 1080 de large. 0 : bord net.
+  douceur: z.number().min(0).max(60).default(0),
+  // Formes animées. Vides : le polygone de base reste fixe.
+  imagesCles: z.array(schemaImageCleMasque).max(20).default([]),
+});
+export type MasqueLibre = z.infer<typeof schemaMasqueLibre>;
+
+// Étape 23 : déformation simple d'un élément image, texte, compteur,
+// rectangle ou cercle. Échelle non uniforme (echelleX et echelleY
+// séparées), inclinaison (inclinaisonX penche le haut, inclinaisonY penche
+// le côté, en degrés), perspective simple (rotationX bascule vers le haut
+// ou le bas, rotationY tourne comme une porte, perspective est la distance
+// de l'œil en px sur 1080, plus elle est petite plus l'effet est fort).
+// courbure, pour texte et compteur seulement : le texte se pose en arc,
+// positif milieu relevé et bords plus bas, négatif l'inverse. Une image ne
+// se courbe pas ici, choix technique pour garder le même rendu partout.
+// imagesCles anime la déformation : chaque image donne les valeurs à son
+// instant t, un champ absent y vaut sa valeur neutre (échelles 1, angles 0).
+// Sans image clé, les valeurs de base restent fixes.
+const champsDeformation = {
+  echelleX: z.number().min(0.1).max(4).default(1),
+  echelleY: z.number().min(0.1).max(4).default(1),
+  inclinaisonX: z.number().min(-60).max(60).default(0),
+  inclinaisonY: z.number().min(-60).max(60).default(0),
+  rotationX: z.number().min(-80).max(80).default(0),
+  rotationY: z.number().min(-80).max(80).default(0),
+  courbure: z.number().min(-100).max(100).default(0),
+};
+
+export const schemaImageCleDeformation = z.object({
+  t: z.number().min(0).max(60 * 60),
+  ...champsDeformation,
+  // Courbe utilisée pour arriver à cette image clé.
+  courbe: z.enum(COURBES_NOMS).default("standard"),
+});
+export type ImageCleDeformation = z.infer<typeof schemaImageCleDeformation>;
+
+export const schemaDeformation = z.object({
+  ...champsDeformation,
+  // Distance de l'œil pour rotationX et rotationY, en px sur 1080.
+  perspective: z.number().min(200).max(4000).default(900),
+  imagesCles: z.array(schemaImageCleDeformation).max(50).default([]),
+});
+export type Deformation = z.infer<typeof schemaDeformation>;
+
 export const schemaElementLibre = z.object({
   id: z.string().min(1).max(60),
   type: z.enum(TYPES_ELEMENT_LIBRE),
@@ -287,6 +369,12 @@ export const schemaElementLibre = z.object({
   // Étape 22 : lueur et ombre portée, pour tous les types sauf le groupe.
   lueur: schemaLueur.optional(),
   ombre: schemaOmbre.optional(),
+  // Étape 23 : masque polygone animé, pour tous les types. Sur un groupe,
+  // il découpe tous les enfants d'un bloc. Absent : pas de découpe.
+  masqueLibre: schemaMasqueLibre.optional(),
+  // Étape 23 : déformation simple, pour image, texte, compteur, rectangle
+  // et cercle. Refusée sur les autres types par erreursSceneLibre.
+  deformation: schemaDeformation.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -328,6 +416,17 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         totalParticules += e.particules?.nombre ?? NOMBRE_PARTICULES_DEFAUT[e.particules?.effet ?? "poussiere"];
       if (e.type !== "groupe" && e.enfants.length > 0)
         erreurs.push(`${e.id} : seuls les groupes contiennent des enfants`);
+      // Étape 23 : la déformation vaut pour les éléments en boîte. Sur un
+      // groupe, déforme ses enfants ou déplace le groupe d'un bloc.
+      if (e.deformation && !["texte", "compteur", "image", "rectangle", "cercle"].includes(e.type))
+        erreurs.push(`${e.id} : déformation seulement pour texte, compteur, image, rectangle et cercle, pas pour ${e.type}`);
+      if (
+        e.deformation &&
+        e.type !== "texte" &&
+        e.type !== "compteur" &&
+        (e.deformation.courbure !== 0 || e.deformation.imagesCles.some((cle) => cle.courbure !== 0))
+      )
+        erreurs.push(`${e.id} : courbure seulement pour un texte ou un compteur`);
       if (profondeur > 5) erreurs.push(`${e.id} : groupes imbriqués trop profondément (5 niveaux au plus)`);
       if (e.parent) {
         if (e.parent === e.id) erreurs.push(`${e.id} : un élément ne peut pas être son propre parent`);
