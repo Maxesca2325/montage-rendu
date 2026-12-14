@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { verifierProjet, dureeTotale } from "../src/projet.ts";
 import { controlerProjet } from "../src/regles.ts";
+import { controlerStyle } from "../src/styles.ts";
 
 const chemin = process.argv[2];
 if (!chemin) {
@@ -24,8 +25,9 @@ if (!r.ok) {
 }
 console.log(`Projet valide : « ${r.projet.titre} », ${r.projet.format}, ${r.projet.plans.length} plans, ${r.projet.calques.length} calques, ${dureeTotale(r.projet)} s.`);
 
-// Contrôle avant le rendu : règles des grands monteurs et des plateformes (src/regles.ts).
-const avertissements = controlerProjet(r.projet);
+// Contrôle avant le rendu : règles des grands monteurs et des plateformes (src/regles.ts),
+// puis ce que chiffre le style choisi dans les fiches (src/styles.ts).
+const avertissements = [...controlerProjet(r.projet), ...controlerStyle(r.projet)];
 for (const a of avertissements) console.log(`${a.niveau === "erreur" ? "Erreur" : "Attention"} [${a.regle}] : ${a.message}`);
 if (avertissements.some((a) => a.niveau === "erreur")) {
   console.error("Rendu arrêté : corrige les erreurs ci-dessus.");

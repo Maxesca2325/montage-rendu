@@ -92,6 +92,9 @@ export const schemaProjet = z.object({
   titre: z.string().min(1).max(120),
   format: z.enum(["9:16", "16:9"]),
   pack: z.enum(["decryptage"]).default("decryptage"),
+  // Niche et style choisis dans les fiches de styles (src/styles.ts). Facultatifs.
+  niche: z.string().max(60).optional(),
+  style: z.string().max(60).optional(),
   couleurs: z
     .object({
       accent: z.string().default("#1f3fe0"),

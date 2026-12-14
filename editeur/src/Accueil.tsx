@@ -5,6 +5,7 @@ import { FPS, dimensions, verifierProjet, type Projet } from "../../src/projet";
 import { Icone } from "./Icone";
 import "./accueil.css";
 import { Espace } from "./Espace";
+import { NICHES } from "../../src/styles";
 
 const Trait: React.FC<{ d: string; taille?: number }> = ({ d, taille = 22 }) => (
   <svg width={taille} height={taille} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -87,6 +88,10 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
   const [nouveau, setNouveau] = useState(false);
   const [format, setFormat] = useState<Projet["format"]>("9:16");
   const [titre, setTitre] = useState("");
+  const [niche, setNiche] = useState("");
+  const [style, setStyle] = useState("");
+  const ficheNiche = NICHES.find((n) => n.id === niche);
+  const styleChoisi = ficheNiche?.styles.find((x) => x.id === style);
   const [message, setMessage] = useState("");
   const rafraichir = () => setListe(listerProjets());
 
@@ -181,7 +186,42 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
               </div>
               <label>Titre</label>
               <input value={titre} onChange={(e) => setTitre(e.target.value)} placeholder="Sans titre" maxLength={120} />
-              <button className="principal large" style={{ marginTop: 18 }} onClick={() => ouvrir(creerProjet(format, titre))}>
+              <label>Niche</label>
+              <select
+                value={niche}
+                onChange={(e) => {
+                  setNiche(e.target.value);
+                  setStyle(NICHES.find((n) => n.id === e.target.value)?.styles[0]?.id ?? "");
+                }}
+              >
+                <option value="">Sans style imposé</option>
+                {NICHES.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.nom}
+                  </option>
+                ))}
+              </select>
+              {ficheNiche ? (
+                <div className="choix-style">
+                  {ficheNiche.styles.map((x) => (
+                    <button key={x.id} className={x.id === style ? "actif" : ""} onClick={() => setStyle(x.id)}>
+                      <span className="pastilles">
+                        <i style={{ background: x.palette.sombre }} />
+                        <i style={{ background: x.palette.accent }} />
+                        <i style={{ background: x.palette.clair }} />
+                      </span>
+                      <strong>{x.nom}</strong>
+                      <span className="discret">{x.quand}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {styleChoisi ? <p className="discret note-style">{styleChoisi.rythme.note}</p> : null}
+              <button
+                className="principal large"
+                style={{ marginTop: 18 }}
+                onClick={() => ouvrir(creerProjet(format, titre, styleChoisi ? { niche, style } : undefined))}
+              >
                 Créer le projet
               </button>
             </div>

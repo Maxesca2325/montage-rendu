@@ -50,3 +50,13 @@
 .liste-fichiers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--ligne); }
 .liste-fichiers li > span { display: flex; flex-direction: column; }
 .liste-fichiers .effacer { color: var(--danger); background: transparent; min-height: 32px; padding: 4px 8px; }
+.feuille-corps select { width: 100%; }
+.choix-style { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.choix-style button { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; text-align: left; padding: 10px 12px; border: 2px solid transparent; }
+.choix-style button.actif { border-color: var(--accent); background: var(--surface-3); }
+.choix-style .pastilles { grid-row: span 2; display: flex; align-items: center; }
+.choix-style .pastilles i { width: 14px; height: 28px; display: block; }
+.choix-style .pastilles i:first-child { border-radius: 6px 0 0 6px; }
+.choix-style .pastilles i:last-child { border-radius: 0 6px 6px 0; }
+.choix-style .discret { font-size: 12px; }
+.note-style { font-size: 12px; margin-top: 8px; }

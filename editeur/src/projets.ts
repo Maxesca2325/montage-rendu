@@ -3,6 +3,7 @@
 
 import { dureeTotale, verifierProjet, type Projet } from "../../src/projet";
 import exemple from "../../projets/exemple-decryptage.json";
+import { trouverStyle } from "../../src/styles";
 
 const CLE_INDEX = "montage-index";
 const CLE_PROJET = (id: string) => `montage-p-${id}`;
@@ -77,13 +78,15 @@ export const supprimerProjet = (id: string) => {
 };
 
 /** Un projet neuf : un seul plan, une carte vide à remplir, sans texte d'exemple. */
-export const creerProjet = (format: Projet["format"], titre: string): string => {
+export const creerProjet = (format: Projet["format"], titre: string, choix?: { niche: string; style: string }): string => {
+  const style = choix ? trouverStyle(choix.niche, choix.style) : undefined;
   const p: Projet = {
     version: 1,
     titre: titre.trim() || "Sans titre",
     format,
     pack: "decryptage",
-    couleurs: { accent: "#1f3fe0", clair: "#efeeea", sombre: "#0b0d12" },
+    ...(style && choix ? { niche: choix.niche, style: choix.style } : {}),
+    couleurs: style ? { ...style.palette } : { accent: "#1f3fe0", clair: "#efeeea", sombre: "#0b0d12" },
     plans: [{ id: Math.random().toString(36).slice(2, 9), duree: 3, contenu: { type: "animation", animation: "carte-phrase", reglages: { texte: titre.trim() || "Ton texte", fond: "sombre" } } }],
     calques: [],
   };
