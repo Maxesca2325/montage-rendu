@@ -29,6 +29,7 @@ import {
   ecrireProjetEspace,
   empreinte,
   lireProjetEspace,
+  listerProjetsEspace,
 } from "./stockage";
 
 class HttpError extends Error {
@@ -238,6 +239,19 @@ export function createHandler(publicUrl: string) {
           });
           return;
         }
+      }
+
+      // Liste des projets de l'espace de cet appareil, pour l'accueil de
+      // l'éditeur : les projets créés par une IA en MCP y apparaissent à
+      // côté de ceux du téléphone. Même code d'appareil que ci-dessous,
+      // même navigateur égale même espace.
+      if (url.pathname === "/api/projets" && m === "GET") {
+        const cle = String(req.headers["x-montage-cle"] ?? "");
+        if (!/^[a-f0-9]{64}$/.test(cle)) {
+          throw new HttpError(401, "Code d'appareil requis.", "appareil_inconnu");
+        }
+        send(res, 200, { projets: await listerProjetsEspace(empreinte(cle)) });
+        return;
       }
 
       const matchProjet = /^\/api\/projets\/([a-zA-Z0-9_-]{1,80})$/.exec(url.pathname);

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { verifierProjet, type Projet } from "../src/projet";
+import { dureeTotale, verifierProjet, type Projet } from "../src/projet";
 
 const BUCKET = "montage-rushs";
 const SUPABASE_URL_DEFAUT = "https://qtbkxxgaxzijyhjqyorc.supabase.co";
@@ -155,9 +155,9 @@ export type ProjetEnregistre = {
 
 const idValide = (id: string) => /^[a-zA-Z0-9_-]{1,80}$/.test(id);
 
-export async function listerProjetsEspace(espace: string): Promise<{ id: string; titre: string; format: string; modifieLe: string; plans: number }[]> {
+export async function listerProjetsEspace(espace: string): Promise<{ id: string; titre: string; format: string; modifieLe: string; plans: number; duree: number }[]> {
   const items = await listerPrefixe(`mcp/espaces/${espace}/projets`);
-  const out: { id: string; titre: string; format: string; modifieLe: string; plans: number }[] = [];
+  const out: { id: string; titre: string; format: string; modifieLe: string; plans: number; duree: number }[] = [];
   for (const item of items) {
     if (!item.name.endsWith(".json")) continue;
     const id = item.name.slice(0, -5);
@@ -169,10 +169,11 @@ export async function listerProjetsEspace(espace: string): Promise<{ id: string;
         format: rec.projet.format,
         modifieLe: rec.modifieLe,
         plans: rec.projet.plans.length,
+        duree: dureeTotale(rec.projet),
       });
     }
   }
-  return out;
+  return out.sort((a, b) => b.modifieLe.localeCompare(a.modifieLe));
 }
 
 export async function lireProjetEspace(espace: string, id: string): Promise<ProjetEnregistre | null> {

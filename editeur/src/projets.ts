@@ -25,7 +25,7 @@ const lireIndex = (): Fiche[] => {
 
 const ecrireIndex = (liste: Fiche[]) => localStorage.setItem(CLE_INDEX, JSON.stringify(liste));
 
-const fiche = (id: string, p: Projet): Fiche => ({ id, titre: p.titre, format: p.format, duree: dureeTotale(p), maj: Date.now() });
+const fiche = (id: string, p: Projet, maj = Date.now()): Fiche => ({ id, titre: p.titre, format: p.format, duree: dureeTotale(p), maj });
 
 /** Reprend l'ancien projet unique (avant l'accueil), sauf s'il n'est que l'exemple jamais modifié. */
 const migrer = () => {
@@ -65,10 +65,15 @@ export const lireProjet = (id: string): Projet | null => {
   }
 };
 
-export const enregistrerProjet = (id: string, p: Projet) => {
+/**
+ * Garde le projet sur le téléphone. `maj` permet de garder la date du
+ * serveur quand on télécharge un projet créé par une IA, pour savoir
+ * ensuite quelle copie est la plus récente.
+ */
+export const enregistrerProjet = (id: string, p: Projet, maj?: number) => {
   localStorage.setItem(CLE_PROJET(id), JSON.stringify(p));
   const liste = lireIndex().filter((f) => f.id !== id);
-  liste.push(fiche(id, p));
+  liste.push(fiche(id, p, maj));
   ecrireIndex(liste);
 };
 

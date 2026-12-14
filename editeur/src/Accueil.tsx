@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Thumbnail } from "@remotion/player";
 import { Montage } from "../../src/Montage";
 import { FPS, dimensions, verifierProjet, type Projet } from "../../src/projet";
@@ -21,9 +21,12 @@ import {
   importerProjet,
   lireProjet,
   listerProjets,
+  enregistrerProjet,
   supprimerProjet,
   type Fiche,
 } from "./projets";
+import { fusionnerFiches, type FicheAccueil, type FicheServeur } from "../../src/projetsAccueil";
+import { chargerProjetDistant, listerProjetsDistants } from "./exportRendu";
 
 const dateCourte = (t: number) => {
   const d = new Date(t);
@@ -51,41 +54,67 @@ const Vignette: React.FC<{ projet: Projet }> = ({ projet }) => {
   );
 };
 
-const Carte: React.FC<{ fiche: Fiche; ouvrir: () => void; dupliquer: () => void; supprimer: () => void }> = ({
-  fiche,
-  ouvrir,
-  dupliquer,
-  supprimer,
-}) => {
+const Carte: React.FC<{
+  fiche: FicheAccueil;
+  occupe: boolean;
+  ouvrir: () => void;
+  dupliquer: () => void;
+  supprimer?: () => void;
+}> = ({ fiche, occupe, ouvrir, dupliquer, supprimer }) => {
   const projet = useMemo(() => lireProjet(fiche.id), [fiche.id, fiche.maj]);
+  const enLigne = fiche.source !== "local";
+  const infos = [
+    fiche.duree > 0 ? duree(fiche.duree) : null,
+    fiche.plans ? `${fiche.plans} plan${fiche.plans > 1 ? "s" : ""}` : null,
+    dateCourte(fiche.maj),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div className="carte-projet">
-      <button className={`vignette ${fiche.format === "9:16" ? "verticale" : "horizontale"}`} onClick={ouvrir} aria-label={`Ouvrir ${fiche.titre}`}>
-        {projet ? <Vignette projet={projet} /> : null}
+      <button
+        className={`vignette ${fiche.format === "9:16" ? "verticale" : "horizontale"}`}
+        onClick={ouvrir}
+        disabled={occupe}
+        aria-label={`Ouvrir ${fiche.titre}`}
+      >
+        {projet ? (
+          <Vignette projet={projet} />
+        ) : (
+          <span className="vignette-vide">
+            <strong>{fiche.titre}</strong>
+            <span>{occupe ? "Ouverture…" : "Projet en ligne"}</span>
+          </span>
+        )}
         <span className="badge-format">{fiche.format}</span>
+        {enLigne ? <span className="badge-en-ligne">En ligne</span> : null}
       </button>
       <div className="carte-infos">
-        <button className="carte-titre" onClick={ouvrir}>
+        <button className="carte-titre" onClick={ouvrir} disabled={occupe}>
           <strong>{fiche.titre}</strong>
-          <span className="discret">
-            {duree(fiche.duree)} · {dateCourte(fiche.maj)}
-          </span>
+          <span className="discret">{occupe ? "Ouverture…" : infos}</span>
         </button>
         <div className="carte-actions">
-          <button className="icone-seule" onClick={dupliquer} aria-label="Dupliquer">
+          <button className="icone-seule" onClick={dupliquer} disabled={occupe} aria-label="Dupliquer">
             <Icone nom="dupliquer" taille={18} />
           </button>
-          <button className="icone-seule danger" onClick={supprimer} aria-label="Supprimer">
-            <Icone nom="supprimer" taille={18} />
-          </button>
+          {supprimer ? (
+            <button className="icone-seule danger" onClick={supprimer} aria-label="Supprimer">
+              <Icone nom="supprimer" taille={18} />
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
   );
 };
 
-export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) => {
+export const Accueil: React.FC<{ ouvrir: (id: string, distant?: boolean) => void }> = ({ ouvrir }) => {
   const [liste, setListe] = useState<Fiche[]>(listerProjets);
+  const [serveur, setServeur] = useState<FicheServeur[]>([]);
+  const [chargementServeur, setChargementServeur] = useState(true);
+  const [erreurServeur, setErreurServeur] = useState("");
+  const [occupe, setOccupe] = useState("");
   const [nouveau, setNouveau] = useState(false);
   const [format, setFormat] = useState<Projet["format"]>("9:16");
   const [titre, setTitre] = useState("");
@@ -105,6 +134,67 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
   const styleChoisi = ficheNiche?.styles.find((x) => x.id === style);
   const [message, setMessage] = useState("");
   const rafraichir = () => setListe(listerProjets());
+  const listeAffichee = useMemo(() => fusionnerFiches(liste, serveur), [liste, serveur]);
+
+  // Projets de l'espace serveur, créés par une IA en MCP : ils rejoignent
+  // « Mes projets ». Si ça échoue, les projets du téléphone restent là.
+  useEffect(() => {
+    let vivant = true;
+    listerProjetsDistants()
+      .then((projets) => {
+        if (vivant) setServeur(projets);
+      })
+      .catch(() => {
+        if (vivant) {
+          setErreurServeur("Les projets en ligne n'ont pas pu être chargés. Tes projets de ce téléphone sont là.");
+        }
+      })
+      .finally(() => {
+        if (vivant) setChargementServeur(false);
+      });
+    return () => {
+      vivant = false;
+    };
+  }, []);
+
+  /** Télécharge la copie serveur si elle manque ici ou si elle est plus récente. */
+  const assurerCopieLocale = async (fiche: FicheAccueil): Promise<boolean> => {
+    const locale = lireProjet(fiche.id);
+    const serveurPlusRecent =
+      fiche.source !== "local" && (!locale || (fiche.majServeur ?? 0) > (fiche.majLocal ?? 0));
+    if (!serveurPlusRecent) return Boolean(locale);
+    setOccupe(fiche.id);
+    try {
+      const rec = await chargerProjetDistant(fiche.id);
+      if (!rec) return Boolean(locale);
+      const maj = rec.modifieLe ? Date.parse(rec.modifieLe) : NaN;
+      enregistrerProjet(rec.id, rec.projet, Number.isFinite(maj) ? maj : undefined);
+      rafraichir();
+      return true;
+    } finally {
+      setOccupe("");
+    }
+  };
+
+  const ouvrirFiche = async (fiche: FicheAccueil) => {
+    if (fiche.source === "local") return ouvrir(fiche.id);
+    const pret = await assurerCopieLocale(fiche);
+    if (!pret) {
+      setMessage("Ce projet en ligne n'a pas pu être chargé. Vérifie ta connexion, puis réessaie.");
+      return;
+    }
+    ouvrir(fiche.id, true);
+  };
+
+  const dupliquerFiche = async (fiche: FicheAccueil) => {
+    const pret = await assurerCopieLocale(fiche);
+    if (!pret) {
+      setMessage("Ce projet en ligne n'a pas pu être chargé pour le dupliquer.");
+      return;
+    }
+    dupliquerProjet(fiche.id);
+    rafraichir();
+  };
 
   const importer = () => {
     const entree = document.createElement("input");
@@ -148,24 +238,31 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
       <Espace ouvrir={ouvrir} />
 
       <h2 className="accueil-section">Mes projets</h2>
-      {liste.length === 0 ? (
-        <p className="discret vide">Aucun projet pour l'instant. Touche Nouveau projet pour commencer.</p>
+      {erreurServeur ? <p className="discret note-serveur">{erreurServeur}</p> : null}
+      {listeAffichee.length === 0 ? (
+        <p className="discret vide">
+          {chargementServeur
+            ? "Chargement de tes projets…"
+            : "Aucun projet pour l'instant. Touche Nouveau projet pour commencer."}
+        </p>
       ) : (
         <div className="grille-projets">
-          {liste.map((f) => (
+          {listeAffichee.map((f) => (
             <Carte
               key={f.id}
               fiche={f}
-              ouvrir={() => ouvrir(f.id)}
-              dupliquer={() => {
-                dupliquerProjet(f.id);
-                rafraichir();
-              }}
-              supprimer={() => {
-                if (!window.confirm(`Supprimer « ${f.titre} » de ce téléphone ? Les vidéos envoyées restent dans ton espace.`)) return;
-                supprimerProjet(f.id);
-                rafraichir();
-              }}
+              occupe={occupe === f.id}
+              ouvrir={() => void ouvrirFiche(f)}
+              dupliquer={() => void dupliquerFiche(f)}
+              supprimer={
+                f.source === "local"
+                  ? () => {
+                      if (!window.confirm(`Supprimer « ${f.titre} » de ce téléphone ? Les vidéos envoyées restent dans ton espace.`)) return;
+                      supprimerProjet(f.id);
+                      rafraichir();
+                    }
+                  : undefined
+              }
             />
           ))}
         </div>

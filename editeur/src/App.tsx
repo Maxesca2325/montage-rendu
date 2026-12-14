@@ -92,14 +92,29 @@ export const App = () => {
     if (distant && !lireProjet(distant)) {
       void chargerProjetDistant(distant).then((rec) => {
         if (!rec) return;
-        enregistrerProjet(rec.id, rec.projet);
+        const maj = rec.modifieLe ? Date.parse(rec.modifieLe) : NaN;
+        enregistrerProjet(rec.id, rec.projet, Number.isFinite(maj) ? maj : undefined);
         location.hash = `p=${rec.id}`;
         setOuvert(rec.id);
       });
     }
     return () => window.removeEventListener("hashchange", suivre);
   }, []);
-  if (!ouvert) return <Accueil ouvrir={(id) => (location.hash = `p=${id}`)} />;
+  if (!ouvert)
+    return (
+      <Accueil
+        ouvrir={(id, distant) => {
+          // Projet en ligne : garder ?projet= dans l'adresse pour que les
+          // modifications repartent aussi vers le serveur. Projet du
+          // téléphone seulement : retirer ce repère.
+          const u = new URL(location.href);
+          if (distant) u.searchParams.set("projet", id);
+          else u.searchParams.delete("projet");
+          history.replaceState(null, "", u.pathname + u.search);
+          location.hash = `p=${id}`;
+        }}
+      />
+    );
   return (
     <Editeur
       key={ouvert}
