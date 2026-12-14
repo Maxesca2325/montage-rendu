@@ -261,7 +261,11 @@ export function choisirFichierArchive(
 async function lireJson(url: string, signal?: AbortSignal): Promise<unknown> {
   const reponse = await fetch(url, {
     signal: signal ?? AbortSignal.timeout(20000),
-    headers: { accept: "application/json" },
+    // Wikimedia Commons refuse les requêtes sans identification claire.
+    headers: {
+      accept: "application/json",
+      "user-agent": "StudioMontage/1.0 (outil de montage personnel, banque de medias libres)",
+    },
   });
   if (reponse.status === 429) {
     throw new Error("La banque de médias gratuite a atteint sa limite de recherches. Réessaie dans une minute.");
