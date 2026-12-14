@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Player, type PlayerRef } from "@remotion/player";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Player, Thumbnail, type PlayerRef } from "@remotion/player";
 import { Montage } from "../../src/Montage";
 import { ANIMATIONS, type Champ } from "../../src/animations";
 import {
@@ -14,14 +14,25 @@ import {
   type Projet,
 } from "../../src/projet";
 import exemple from "../../projets/exemple-decryptage.json";
+import { Icone, type NomIcone } from "./Icone";
 
 const CLE = "montage-projet";
 const LIEN_RENDU = "https://github.com/Maxesca2325/montage-rendu/actions/workflows/rendu-projet.yml";
+const ECHELLE_MIN = 12;
+const ECHELLE_MAX = 220;
 
 type Choix = { type: "plan" | "calque"; id: string } | null;
+type Feuille = null | "reglages" | "animations" | "media" | "son" | "projet";
 
 const id = () => Math.random().toString(36).slice(2, 9);
 const arrondi = (n: number) => Math.round(n * 10) / 10;
+const borne = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+const horloge = (s: number) => {
+  const m = Math.floor(s / 60);
+  const r = s - m * 60;
+  return `${String(m).padStart(2, "0")}:${r.toFixed(1).padStart(4, "0")}`;
+};
 
 const projetVide = (): Projet => ({
   version: 1,
@@ -47,7 +58,6 @@ const charger = (): Projet => {
   return r.ok ? r.projet : projetVide();
 };
 
-/** Début de chaque plan, en secondes. */
 const debutsPlans = (plans: Plan[]) => {
   let t = 0;
   return plans.map((p) => {
@@ -60,16 +70,57 @@ const debutsPlans = (plans: Plan[]) => {
 const nomPlan = (p: Plan) =>
   p.contenu.type === "animation" ? ANIMATIONS[p.contenu.animation].libelle : p.contenu.type === "image" ? "Photo" : "Vidéo";
 
+// ---------------------------------------------------------------------------
+
 export const App = () => {
-  const [projet, setProjet] = useState<Projet>(charger);
+  const [projet, setProjetBrut] = useState<Projet>(charger);
+  const projetRef = useRef(projet);
+  projetRef.current = projet;
+  const passe = useRef<Projet[]>([]);
+  const futur = useRef<Projet[]>([]);
+  const [, setVersionHistorique] = useState(0);
+
   const [choix, setChoix] = useState<Choix>(null);
+  const [feuille, setFeuille] = useState<Feuille>(null);
   const [image, setImage] = useState(0);
-  const [echelle, setEchelle] = useState(40); // pixels par seconde dans la timeline
-  const [ajout, setAjout] = useState(false);
+  const [enLecture, setEnLecture] = useState(false);
+  const [echelle, setEchelle] = useState(48); // pixels par seconde
   const [message, setMessage] = useState("");
   const lecteur = useRef<PlayerRef>(null);
 
-  // Le dernier projet valide reste à l'écran pendant qu'on corrige une erreur.
+  // --- Historique : annuler et rétablir -------------------------------------
+  const memoriser = useCallback(() => {
+    passe.current.push(projetRef.current);
+    if (passe.current.length > 100) passe.current.shift();
+    futur.current = [];
+    setVersionHistorique((v) => v + 1);
+  }, []);
+
+  /** Modifie le projet. Sans `sansHistorique`, l'état précédent est gardé pour « Annuler ». */
+  const changer = useCallback(
+    (f: (p: Projet) => Projet, sansHistorique = false) => {
+      if (!sansHistorique) memoriser();
+      setProjetBrut((p) => f(structuredClone(p)));
+    },
+    [memoriser],
+  );
+
+  const annuler = () => {
+    const avant = passe.current.pop();
+    if (!avant) return;
+    futur.current.push(projetRef.current);
+    setProjetBrut(avant);
+    setVersionHistorique((v) => v + 1);
+  };
+  const retablir = () => {
+    const apres = futur.current.pop();
+    if (!apres) return;
+    passe.current.push(projetRef.current);
+    setProjetBrut(apres);
+    setVersionHistorique((v) => v + 1);
+  };
+
+  // --- Projet valide affiché dans l'aperçu ---------------------------------
   const verif = useMemo(() => verifierProjet(projet), [projet]);
   const [valide, setValide] = useState<Projet>(projet);
   useEffect(() => {
@@ -79,86 +130,247 @@ export const App = () => {
     }
   }, [verif, projet]);
 
-  useEffect(() => {
-    const l = lecteur.current;
-    if (!l) return;
-    const suivre = (e: { detail: { frame: number } }) => setImage(e.detail.frame);
-    l.addEventListener("frameupdate", suivre);
-    l.addEventListener("seeked", suivre);
-    return () => {
-      l.removeEventListener("frameupdate", suivre);
-      l.removeEventListener("seeked", suivre);
-    };
-  });
-
   const total = dureeTotale(valide);
   const { width, height } = dimensions(valide.format);
-  const debuts = debutsPlans(projet.plans);
   const temps = image / FPS;
 
-  const aller = (secondes: number) => lecteur.current?.seekTo(Math.max(0, Math.round(secondes * FPS)));
-  const changer = (f: (p: Projet) => Projet) => setProjet((p) => f(structuredClone(p)));
   const dire = (texte: string) => {
     setMessage(texte);
     window.setTimeout(() => setMessage(""), 3500);
   };
 
+  // --- Timeline : la tête de lecture reste au centre, la timeline défile ----
+  const defil = useRef<HTMLDivElement>(null);
+  const attendu = useRef<number | null>(null);
+  const [demi, setDemi] = useState(180);
+
+  useLayoutEffect(() => {
+    const el = defil.current;
+    if (!el) return;
+    const mesurer = () => setDemi(Math.round(el.clientWidth / 2));
+    mesurer();
+    const ro = new ResizeObserver(mesurer);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const placer = useCallback(
+    (frame: number) => {
+      const el = defil.current;
+      if (!el) return;
+      const cible = (frame / FPS) * echelle;
+      if (Math.abs(el.scrollLeft - cible) < 0.5) return;
+      attendu.current = cible;
+      el.scrollLeft = cible;
+    },
+    [echelle],
+  );
+
+  useEffect(() => {
+    const l = lecteur.current;
+    if (!l) return;
+    const suivre = (e: { detail: { frame: number } }) => {
+      setImage(e.detail.frame);
+      placer(e.detail.frame);
+    };
+    const lecture = () => setEnLecture(true);
+    const pause = () => setEnLecture(false);
+    l.addEventListener("frameupdate", suivre);
+    l.addEventListener("seeked", suivre);
+    l.addEventListener("play", lecture);
+    l.addEventListener("pause", pause);
+    l.addEventListener("ended", pause);
+    return () => {
+      l.removeEventListener("frameupdate", suivre);
+      l.removeEventListener("seeked", suivre);
+      l.removeEventListener("play", lecture);
+      l.removeEventListener("pause", pause);
+      l.removeEventListener("ended", pause);
+    };
+  }, [placer]);
+
+  // Après un zoom, la timeline revient sur le moment en cours.
+  useLayoutEffect(() => {
+    placer(lecteur.current?.getCurrentFrame() ?? 0);
+  }, [echelle, demi, placer]);
+
+  const surDefilement = () => {
+    const el = defil.current;
+    if (!el) return;
+    if (attendu.current !== null && Math.abs(el.scrollLeft - attendu.current) < 1.5) {
+      attendu.current = null;
+      return;
+    }
+    attendu.current = null;
+    if (lecteur.current?.isPlaying()) lecteur.current.pause();
+    const frame = Math.round((el.scrollLeft / echelle) * FPS);
+    lecteur.current?.seekTo(borne(frame, 0, Math.max(0, Math.round(total * FPS) - 1)));
+  };
+
+  const aller = useCallback((secondes: number) => {
+    lecteur.current?.seekTo(Math.max(0, Math.round(secondes * FPS)));
+  }, []);
+
+  // Zoom : pincer avec deux doigts, ou Ctrl + molette sur ordinateur.
+  useEffect(() => {
+    const el = defil.current;
+    if (!el) return;
+    let depart: { d: number; e: number } | null = null;
+    const distance = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const debut = (ev: TouchEvent) => {
+      if (ev.touches.length === 2) depart = { d: distance(ev.touches), e: echelleRef.current };
+    };
+    const bouge = (ev: TouchEvent) => {
+      if (ev.touches.length !== 2 || !depart) return;
+      ev.preventDefault();
+      setEchelle(borne(Math.round((depart.e * distance(ev.touches)) / depart.d), ECHELLE_MIN, ECHELLE_MAX));
+    };
+    const fin = () => (depart = null);
+    const molette = (ev: WheelEvent) => {
+      if (!ev.ctrlKey) return;
+      ev.preventDefault();
+      setEchelle((e) => borne(Math.round(e * (ev.deltaY < 0 ? 1.12 : 0.89)), ECHELLE_MIN, ECHELLE_MAX));
+    };
+    el.addEventListener("touchstart", debut, { passive: true });
+    el.addEventListener("touchmove", bouge, { passive: false });
+    el.addEventListener("touchend", fin);
+    el.addEventListener("wheel", molette, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", debut);
+      el.removeEventListener("touchmove", bouge);
+      el.removeEventListener("touchend", fin);
+      el.removeEventListener("wheel", molette);
+    };
+  }, []);
+  const echelleRef = useRef(echelle);
+  echelleRef.current = echelle;
+
+  // Barre d'espace : lecture et pause sur ordinateur.
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      const cible = e.target as HTMLElement;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(cible.tagName)) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        lecteur.current?.toggle();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) retablir();
+        else annuler();
+      }
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  });
+
+  // --- Sélection et actions -------------------------------------------------
   const planChoisi = choix?.type === "plan" ? projet.plans.find((p) => p.id === choix.id) : undefined;
   const calqueChoisi = choix?.type === "calque" ? projet.calques.find((c) => c.id === choix.id) : undefined;
 
-  const modifierPlan = (planId: string, f: (p: Plan) => void) =>
+  const modifierPlan = (planId: string, f: (p: Plan) => void, sansHistorique = false) =>
     changer((p) => {
       const plan = p.plans.find((x) => x.id === planId);
       if (plan) f(plan);
       return p;
-    });
-  const modifierCalque = (calqueId: string, f: (c: Calque) => void) =>
+    }, sansHistorique);
+  const modifierCalque = (calqueId: string, f: (c: Calque) => void, sansHistorique = false) =>
     changer((p) => {
       const c = p.calques.find((x) => x.id === calqueId);
       if (c) f(c);
       return p;
-    });
+    }, sansHistorique);
 
+  /** Ajoute un plan au moment de la tête de lecture (après le plan qu'elle touche). */
   const ajouterPlan = (plan: Plan) => {
-    const position = planChoisi ? projet.plans.indexOf(planChoisi) + 1 : projet.plans.length;
+    const debuts = debutsPlans(projet.plans);
+    let position = projet.plans.length;
+    for (let i = 0; i < projet.plans.length; i++) {
+      if (temps < debuts[i] + projet.plans[i].duree) {
+        position = i + 1;
+        break;
+      }
+    }
+    if (planChoisi) position = projet.plans.indexOf(planChoisi) + 1;
     changer((p) => {
       p.plans.splice(position, 0, plan);
       return p;
     });
     setChoix({ type: "plan", id: plan.id });
-    setAjout(false);
-    aller(debuts[position] ?? total);
+    setFeuille(null);
+    const nouveauDebut = position < debuts.length ? debuts[position] : debuts.length ? debuts[debuts.length - 1] + projet.plans[projet.plans.length - 1].duree : 0;
+    window.setTimeout(() => aller(nouveauDebut), 0);
   };
 
-  const ajouterMedia = (type: "image" | "video") => {
-    const src = window.prompt(
-      type === "image" ? "Lien de la photo (https://…)" : "Lien de la vidéo MP4 (https://…)",
-    );
-    if (!src) return;
-    ajouterPlan({
-      id: id(),
-      duree: 3,
-      contenu:
-        type === "image"
-          ? { type: "image", src, noirEtBlanc: false, zoom: true }
-          : { type: "video", src, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
-    });
-  };
-
-  const ajouterCalque = (type: "sous-titre" | "son") => {
-    let calque: Calque;
-    if (type === "sous-titre") {
-      calque = { id: id(), type, debut: arrondi(temps), duree: 2, texte: "Nouveau sous-titre" };
-    } else {
-      const src = window.prompt("Lien du son ou de la musique (https://…)");
-      if (!src) return;
-      calque = { id: id(), type, debut: arrondi(temps), duree: Math.max(2, arrondi(total - temps)), src, debutSource: 0, volume: 1, fondu: 1 };
-    }
+  const ajouterSousTitre = () => {
+    const calque: Calque = { id: id(), type: "sous-titre", debut: arrondi(temps), duree: 2, texte: "Nouveau sous-titre" };
     changer((p) => {
       p.calques.push(calque);
       return p;
     });
     setChoix({ type: "calque", id: calque.id });
+    setFeuille("reglages");
+  };
+
+  const couper = () => {
+    if (planChoisi) {
+      const debuts = debutsPlans(projet.plans);
+      const i = projet.plans.indexOf(planChoisi);
+      const local = arrondi(temps - debuts[i]);
+      if (local < 0.2 || local > planChoisi.duree - 0.2) return dire("Place la tête de lecture à l'intérieur du plan pour le couper.");
+      const second: Plan = { ...structuredClone(planChoisi), id: id(), duree: arrondi(planChoisi.duree - local) };
+      if (second.contenu.type === "video") second.contenu.debutSource = arrondi(second.contenu.debutSource + local);
+      changer((p) => {
+        p.plans[i].duree = local;
+        p.plans.splice(i + 1, 0, second);
+        return p;
+      });
+      setChoix({ type: "plan", id: second.id });
+      return;
+    }
+    if (calqueChoisi) {
+      const local = arrondi(temps - calqueChoisi.debut);
+      if (local < 0.1 || local > calqueChoisi.duree - 0.1) return dire("Place la tête de lecture à l'intérieur de l'élément pour le couper.");
+      const second: Calque = { ...structuredClone(calqueChoisi), id: id(), debut: arrondi(temps), duree: arrondi(calqueChoisi.duree - local) };
+      if (second.type === "son") second.debutSource = arrondi(second.debutSource + local);
+      changer((p) => {
+        const c = p.calques.find((x) => x.id === calqueChoisi.id);
+        if (c) c.duree = local;
+        p.calques.push(second);
+        return p;
+      });
+      setChoix({ type: "calque", id: second.id });
+    }
+  };
+
+  const dupliquer = () => {
+    if (planChoisi) {
+      const copie = { ...structuredClone(planChoisi), id: id() };
+      const i = projet.plans.indexOf(planChoisi);
+      changer((p) => {
+        p.plans.splice(i + 1, 0, copie);
+        return p;
+      });
+      setChoix({ type: "plan", id: copie.id });
+    } else if (calqueChoisi) {
+      const copie = { ...structuredClone(calqueChoisi), id: id(), debut: arrondi(calqueChoisi.debut + calqueChoisi.duree) };
+      changer((p) => {
+        p.calques.push(copie);
+        return p;
+      });
+      setChoix({ type: "calque", id: copie.id });
+    }
+  };
+
+  const supprimer = () => {
+    if (planChoisi && projet.plans.length === 1) return dire("Un projet garde au moins un plan.");
+    changer((p) => {
+      if (choix?.type === "plan") p.plans = p.plans.filter((x) => x.id !== choix.id);
+      if (choix?.type === "calque") p.calques = p.calques.filter((x) => x.id !== choix.id);
+      return p;
+    });
+    setChoix(null);
+    setFeuille(null);
   };
 
   const deplacer = (sens: -1 | 1) => {
@@ -172,33 +384,17 @@ export const App = () => {
     });
   };
 
-  const supprimer = () => {
-    if (planChoisi && projet.plans.length === 1) return dire("Un projet garde au moins un plan.");
-    changer((p) => {
-      if (choix?.type === "plan") p.plans = p.plans.filter((x) => x.id !== choix.id);
-      if (choix?.type === "calque") p.calques = p.calques.filter((x) => x.id !== choix.id);
-      return p;
-    });
-    setChoix(null);
-  };
-
-  const dupliquer = () => {
-    if (!planChoisi) return;
-    ajouterPlan({ ...structuredClone(planChoisi), id: id() });
-  };
-
-  const exporter = async () => {
-    const texte = JSON.stringify(projet, null, 2);
+  const copierProjet = async () => {
     try {
       await navigator.clipboard.writeText(JSON.stringify(projet));
       dire("Projet copié. Colle-le dans « Rendu d'un projet » sur GitHub.");
     } catch {
-      dire("Copie impossible ici : le fichier va se télécharger.");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(projet, null, 2)], { type: "application/json" }));
+      a.download = `${projet.titre.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase() || "projet"}.json`;
+      a.click();
+      dire("Copie impossible ici : le fichier du projet a été téléchargé.");
     }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([texte], { type: "application/json" }));
-    a.download = `${projet.titre.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase() || "projet"}.json`;
-    a.click();
   };
 
   const importer = () => {
@@ -211,8 +407,9 @@ export const App = () => {
       try {
         const r = verifierProjet(JSON.parse(await f.text()));
         if (!r.ok) return dire(`Projet refusé : ${r.erreurs[0]}`);
-        setProjet(r.projet);
+        changer(() => r.projet);
         setChoix(null);
+        setFeuille(null);
         dire("Projet importé.");
       } catch {
         dire("Ce fichier n'est pas un projet.");
@@ -221,261 +418,529 @@ export const App = () => {
     entree.click();
   };
 
-  const largeur = Math.max(total, 10) * echelle + 80;
-  const graduations = Array.from({ length: Math.ceil(Math.max(total, 10)) + 1 }, (_, s) => s).filter(
-    (s) => s % (echelle < 30 ? 5 : echelle < 60 ? 2 : 1) === 0,
-  );
+  // Les gestes de la timeline passent par un objet stable, pour que les pistes ne se redessinent
+  // pas à chaque image pendant la lecture.
+  const gestes = useRef({
+    choisir: (_c: Choix, _t: number) => {},
+    commencerGeste: () => {},
+    dureePlan: (_id: string, _d: number) => {},
+    calque: (_id: string, _debut: number, _duree: number) => {},
+  });
+  gestes.current = {
+    choisir: (c, t) => {
+      setChoix(c);
+      if (c) aller(t);
+    },
+    commencerGeste: memoriser,
+    dureePlan: (planId, d) => modifierPlan(planId, (p) => void (p.duree = d), true),
+    calque: (calqueId, debut, duree) =>
+      modifierCalque(
+        calqueId,
+        (c) => {
+          c.debut = debut;
+          c.duree = duree;
+        },
+        true,
+      ),
+  };
+
+  // --- Barre d'outils du bas ------------------------------------------------
+  const outils: { icone: NomIcone; libelle: string; action: () => void; danger?: boolean }[] = choix
+    ? [
+        { icone: "reglages", libelle: "Modifier", action: () => setFeuille("reglages") },
+        { icone: "couper", libelle: "Couper", action: couper },
+        { icone: "dupliquer", libelle: "Dupliquer", action: dupliquer },
+        ...(planChoisi
+          ? [
+              { icone: "gauche" as NomIcone, libelle: "Avancer", action: () => deplacer(-1) },
+              { icone: "droite" as NomIcone, libelle: "Reculer", action: () => deplacer(1) },
+            ]
+          : []),
+        { icone: "supprimer", libelle: "Supprimer", action: supprimer, danger: true },
+      ]
+    : [
+        { icone: "animation", libelle: "Animation", action: () => setFeuille("animations") },
+        { icone: "media", libelle: "Média", action: () => setFeuille("media") },
+        { icone: "texte", libelle: "Texte", action: ajouterSousTitre },
+        { icone: "son", libelle: "Son", action: () => setFeuille("son") },
+        { icone: "format", libelle: projet.format === "9:16" ? "9:16" : "16:9", action: () => changer((p) => ({ ...p, format: p.format === "9:16" ? "16:9" : "9:16" })) },
+      ];
 
   return (
-    <div className="app">
-      <div style={{ display: "grid", gap: 12 }}>
-        <div className="barre">
-          <input
-            className="titre"
-            value={projet.titre}
-            onChange={(e) => changer((p) => ({ ...p, titre: e.target.value }))}
-            aria-label="Titre du projet"
-          />
-          <div className="groupe" role="group" aria-label="Format">
-            {(["9:16", "16:9"] as const).map((f) => (
-              <button key={f} className={projet.format === f ? "actif" : ""} onClick={() => changer((p) => ({ ...p, format: f }))}>
-                {f}
-              </button>
-            ))}
-          </div>
-        </div>
+    <div className="ecran">
+      <header className="entete">
+        <button className="icone-seule" onClick={() => setFeuille("projet")} aria-label="Projet">
+          <Icone nom="menu" />
+        </button>
+        <input
+          className="titre"
+          value={projet.titre}
+          onFocus={memoriser}
+          onChange={(e) => changer((p) => ({ ...p, titre: e.target.value }), true)}
+          aria-label="Titre du projet"
+        />
+        <button className="exporter" onClick={() => setFeuille("projet")} disabled={!verif.ok}>
+          <Icone nom="exporter" taille={18} />
+          Exporter
+        </button>
+      </header>
 
-        <div className="scene">
-          <Player
-            ref={lecteur}
-            component={Montage}
-            inputProps={{ projet: valide }}
-            durationInFrames={Math.max(1, Math.round(total * FPS))}
-            compositionWidth={width}
-            compositionHeight={height}
-            fps={FPS}
-            controls
-            clickToPlay
-            acknowledgeRemotionLicense
-            style={{
-              width: "100%",
-              maxHeight: valide.format === "9:16" ? "58vh" : undefined,
-              aspectRatio: `${width} / ${height}`,
-            }}
-          />
-        </div>
+      <section className="apercu" onClick={() => setChoix(null)}>
+        <Player
+          ref={lecteur}
+          component={Montage}
+          inputProps={{ projet: valide }}
+          durationInFrames={Math.max(1, Math.round(total * FPS))}
+          compositionWidth={width}
+          compositionHeight={height}
+          fps={FPS}
+          clickToPlay={false}
+          acknowledgeRemotionLicense
+          style={{ height: "100%", width: "100%" }}
+        />
+      </section>
 
-        {!verif.ok ? (
-          <div className="erreurs">
-            À corriger : {verif.erreurs.slice(0, 3).join(" · ")}
-          </div>
+      {!verif.ok ? <div className="alerte">À corriger : {verif.erreurs.slice(0, 2).join(" · ")}</div> : null}
+      {message ? <div className="toast">{message}</div> : null}
+
+      <div className="transport">
+        <span className="temps">
+          <b>{horloge(temps)}</b> / {horloge(total)}
+        </span>
+        <div className="transport-centre">
+          <button className="icone-seule" onClick={annuler} disabled={!passe.current.length} aria-label="Annuler">
+            <Icone nom="annuler" />
+          </button>
+          <button className="lecture" onClick={() => lecteur.current?.toggle()} aria-label={enLecture ? "Pause" : "Lecture"}>
+            <Icone nom={enLecture ? "pause" : "lecture"} taille={22} />
+          </button>
+          <button className="icone-seule" onClick={retablir} disabled={!futur.current.length} aria-label="Rétablir">
+            <Icone nom="retablir" />
+          </button>
+        </div>
+        <button className="icone-seule" onClick={() => lecteur.current?.requestFullscreen()} aria-label="Plein écran">
+          <Icone nom="pleinEcran" />
+        </button>
+      </div>
+
+      <div className="timeline-cadre">
+        <section className="timeline" ref={defil} onScroll={surDefilement}>
+          <Pistes projet={projet} echelle={echelle} demi={demi} choix={choix} gestes={gestes} />
+        </section>
+        <div className="tete" style={{ left: demi }} />
+      </div>
+
+      <nav className="outils">
+        {choix ? (
+          <button className="outil retour" onClick={() => setChoix(null)} aria-label="Fermer la sélection">
+            <Icone nom="fermer" />
+          </button>
         ) : null}
-        {message ? <div className="panneau discret">{message}</div> : null}
+        {outils.map((o) => (
+          <button key={o.libelle} className={`outil ${o.danger ? "danger" : ""}`} onClick={o.action}>
+            <Icone nom={o.icone} />
+            <span>{o.libelle}</span>
+          </button>
+        ))}
+      </nav>
 
-        <div className="panneau">
-          <div className="barre" style={{ justifyContent: "space-between" }}>
-            <h2 style={{ margin: 0 }}>Timeline</h2>
-            <span className="discret">
-              {arrondi(temps)} s / {arrondi(total)} s
-            </span>
-            <input
-              type="range"
-              min={15}
-              max={120}
-              value={echelle}
-              onChange={(e) => setEchelle(Number(e.target.value))}
-              aria-label="Zoom de la timeline"
-              style={{ width: 120, minHeight: 0 }}
-            />
-          </div>
-          <div className="timeline">
-            <div className="timeline-contenu" style={{ width: largeur }}>
-              <div
-                className="regle"
-                onClick={(e) => aller((e.clientX - e.currentTarget.getBoundingClientRect().left) / echelle)}
-              >
-                {graduations.map((s) => (
-                  <div key={s} className="graduation" style={{ left: s * echelle }}>
-                    {s}s
-                  </div>
-                ))}
-              </div>
-              <div className="piste">
-                <div className="piste-nom">Plans</div>
-                {projet.plans.map((p, i) => (
-                  <div
-                    key={p.id}
-                    className={`bloc ${p.contenu.type} ${choix?.id === p.id ? "choisi" : ""}`}
-                    style={{ left: debuts[i] * echelle + 1, width: Math.max(18, p.duree * echelle - 2) }}
-                    onClick={() => {
-                      setChoix({ type: "plan", id: p.id });
-                      aller(debuts[i]);
-                    }}
-                  >
-                    {nomPlan(p)}
-                    <small>{p.duree} s</small>
-                  </div>
-                ))}
-              </div>
-              <div className="piste">
-                <div className="piste-nom">Sous-titres et sons</div>
-                {projet.calques.map((c) => (
-                  <div
-                    key={c.id}
-                    className={`bloc ${c.type} ${choix?.id === c.id ? "choisi" : ""}`}
-                    style={{ left: c.debut * echelle + 1, width: Math.max(18, c.duree * echelle - 2), top: c.type === "son" ? 30 : 14, height: c.type === "son" ? 26 : 42 }}
-                    onClick={() => {
-                      setChoix({ type: "calque", id: c.id });
-                      aller(c.debut);
-                    }}
-                  >
-                    {c.type === "sous-titre" ? c.texte : "Son"}
-                  </div>
-                ))}
-              </div>
-              <div className="tete-lecture" style={{ left: temps * echelle }} />
-            </div>
-          </div>
-          <div className="barre" style={{ marginTop: 10 }}>
-            <button className="principal" onClick={() => setAjout((a) => !a)}>
-              + Animation
-            </button>
-            <button onClick={() => ajouterMedia("image")}>+ Photo</button>
-            <button onClick={() => ajouterMedia("video")}>+ Vidéo</button>
-            <button onClick={() => ajouterCalque("sous-titre")}>+ Sous-titre</button>
-            <button onClick={() => ajouterCalque("son")}>+ Son</button>
-          </div>
-          {ajout ? (
-            <div className="liste-animations" style={{ marginTop: 10 }}>
+      {feuille ? (
+        <FeuilleBas
+          titre={
+            feuille === "reglages"
+              ? planChoisi
+                ? nomPlan(planChoisi)
+                : calqueChoisi?.type === "son"
+                  ? "Son"
+                  : "Sous-titre"
+              : feuille === "animations"
+                ? "Animations"
+                : feuille === "media"
+                  ? "Photo ou vidéo"
+                  : feuille === "son"
+                    ? "Son ou musique"
+                    : "Projet"
+          }
+          fermer={() => setFeuille(null)}
+        >
+          {feuille === "reglages" && planChoisi ? (
+            <ReglagesPlan plan={planChoisi} memoriser={memoriser} modifier={(f) => modifierPlan(planChoisi.id, f, true)} />
+          ) : null}
+          {feuille === "reglages" && calqueChoisi ? (
+            <ReglagesCalque calque={calqueChoisi} memoriser={memoriser} modifier={(f) => modifierCalque(calqueChoisi.id, f, true)} />
+          ) : null}
+          {feuille === "animations" ? (
+            <div className="grille-animations">
               {NOMS_ANIMATIONS.map((nom) => (
                 <button
                   key={nom}
-                  onClick={() =>
-                    ajouterPlan({ id: id(), duree: 3, contenu: { type: "animation", animation: nom, reglages: {} } })
-                  }
+                  className="carte-animation"
+                  onClick={() => ajouterPlan({ id: id(), duree: 3, contenu: { type: "animation", animation: nom, reglages: {} } })}
                 >
+                  <MiniApercu projet={valide} plan={{ id: nom, duree: 3, contenu: { type: "animation", animation: nom, reglages: {} } }} />
                   <strong>{ANIMATIONS[nom].libelle}</strong>
-                  <span>{ANIMATIONS[nom].description}</span>
                 </button>
               ))}
             </div>
           ) : null}
-        </div>
-      </div>
-
-      <div className="colonne-droite" style={{ display: "grid", gap: 12 }}>
-        <div className="panneau">
-          {planChoisi ? (
-            <ReglagesPlan
-              plan={planChoisi}
-              modifier={(f) => modifierPlan(planChoisi.id, f)}
+          {feuille === "media" ? (
+            <AjoutLien
+              explication="Colle le lien https d'une photo ou d'une vidéo MP4. L'envoi direct depuis ton téléphone arrive à une prochaine étape."
+              choixType
+              ajouter={(src, type) =>
+                ajouterPlan({
+                  id: id(),
+                  duree: 3,
+                  contenu:
+                    type === "image"
+                      ? { type: "image", src, noirEtBlanc: false, zoom: true }
+                      : { type: "video", src, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
+                })
+              }
             />
-          ) : calqueChoisi ? (
-            <ReglagesCalque calque={calqueChoisi} modifier={(f) => modifierCalque(calqueChoisi.id, f)} />
-          ) : (
-            <>
-              <h2>Réglages</h2>
-              <p className="discret">Touche un plan ou un sous-titre dans la timeline pour le régler.</p>
-            </>
-          )}
-          {choix ? (
-            <div className="barre" style={{ marginTop: 14 }}>
-              {planChoisi ? (
-                <>
-                  <button onClick={() => deplacer(-1)} aria-label="Avancer le plan">
-                    ←
-                  </button>
-                  <button onClick={() => deplacer(1)} aria-label="Reculer le plan">
-                    →
-                  </button>
-                  <button onClick={dupliquer}>Dupliquer</button>
-                </>
-              ) : null}
-              <button className="danger" onClick={supprimer}>
-                Supprimer
+          ) : null}
+          {feuille === "son" ? (
+            <AjoutLien
+              explication="Colle le lien https d'un son ou d'une musique (MP3 ou M4A). Il commence à la tête de lecture."
+              ajouter={(src) => {
+                const calque: Calque = {
+                  id: id(),
+                  type: "son",
+                  debut: arrondi(temps),
+                  duree: Math.max(2, arrondi(total - temps)),
+                  src,
+                  debutSource: 0,
+                  volume: 1,
+                  fondu: 1,
+                };
+                changer((p) => {
+                  p.calques.push(calque);
+                  return p;
+                });
+                setChoix({ type: "calque", id: calque.id });
+                setFeuille(null);
+              }}
+            />
+          ) : null}
+          {feuille === "projet" ? (
+            <div className="menu-projet">
+              <ol className="etapes-export">
+                <li>Touche « Copier le projet ».</li>
+                <li>
+                  Ouvre{" "}
+                  <a href={LIEN_RENDU} target="_blank" rel="noreferrer">
+                    Rendu d'un projet
+                  </a>{" "}
+                  sur GitHub, puis « Run workflow ».
+                </li>
+                <li>Colle le projet dans le champ « projet » et lance. Le MP4 arrive dans les releases.</li>
+              </ol>
+              <button className="principal large" onClick={copierProjet} disabled={!verif.ok}>
+                <Icone nom="dupliquer" taille={18} /> Copier le projet
               </button>
+              <div className="ligne-boutons">
+                <button onClick={importer}>Importer</button>
+                <button
+                  onClick={() => {
+                    if (!window.confirm("Remplacer ton projet par l'exemple ?")) return;
+                    const r = verifierProjet(exemple);
+                    if (r.ok) changer(() => r.projet);
+                    setChoix(null);
+                    setFeuille(null);
+                  }}
+                >
+                  Exemple
+                </button>
+                <button
+                  onClick={() => {
+                    if (!window.confirm("Commencer un nouveau projet vide ?")) return;
+                    changer(() => projetVide());
+                    setChoix(null);
+                    setFeuille(null);
+                  }}
+                >
+                  Nouveau
+                </button>
+              </div>
+              <p className="discret">Ton projet est gardé sur ce téléphone. Annuler marche aussi après un import ou un nouveau projet.</p>
             </div>
           ) : null}
-        </div>
-
-        <div className="panneau">
-          <h2>Projet</h2>
-          <div className="barre">
-            <button onClick={exporter} className="principal" disabled={!verif.ok}>
-              Copier pour le rendu
-            </button>
-            <button onClick={importer}>Importer</button>
-            <button
-              onClick={() => {
-                if (window.confirm("Remplacer ton projet par l'exemple ?")) {
-                  const r = verifierProjet(exemple);
-                  if (r.ok) setProjet(r.projet);
-                  setChoix(null);
-                }
-              }}
-            >
-              Exemple
-            </button>
-            <button
-              onClick={() => {
-                if (window.confirm("Commencer un nouveau projet vide ?")) {
-                  setProjet(projetVide());
-                  setChoix(null);
-                }
-              }}
-            >
-              Nouveau
-            </button>
-          </div>
-          <p className="discret" style={{ marginBottom: 0 }}>
-            Ton projet est gardé sur ce téléphone. Pour le MP4 : « Copier pour le rendu », puis colle-le dans le champ
-            projet de{" "}
-            <a href={LIEN_RENDU} target="_blank" rel="noreferrer" style={{ color: "#9fb0ff" }}>
-              Rendu d'un projet
-            </a>{" "}
-            sur GitHub. Le bouton d'export direct arrive à une prochaine étape.
-          </p>
-        </div>
-      </div>
+        </FeuilleBas>
+      ) : null}
     </div>
   );
 };
 
-const Pas: React.FC<{ valeur: number; changer: (v: number) => void; pas?: number; min?: number }> = ({
+// ---------------------------------------------------------------------------
+// Pistes de la timeline
+
+type Gestes = React.MutableRefObject<{
+  choisir: (c: Choix, t: number) => void;
+  commencerGeste: () => void;
+  dureePlan: (id: string, d: number) => void;
+  calque: (id: string, debut: number, duree: number) => void;
+}>;
+
+/** Suit un doigt ou la souris depuis une poignée, en secondes. */
+const suivreGlisser = (e: React.PointerEvent, echelle: number, auMouvement: (delta: number) => void) => {
+  e.stopPropagation();
+  e.preventDefault();
+  const x0 = e.clientX;
+  const cible = e.currentTarget as HTMLElement;
+  cible.setPointerCapture(e.pointerId);
+  const bouge = (ev: PointerEvent) => auMouvement((ev.clientX - x0) / echelle);
+  const fin = () => {
+    cible.removeEventListener("pointermove", bouge);
+    cible.removeEventListener("pointerup", fin);
+    cible.removeEventListener("pointercancel", fin);
+  };
+  cible.addEventListener("pointermove", bouge);
+  cible.addEventListener("pointerup", fin);
+  cible.addEventListener("pointercancel", fin);
+};
+
+const Pistes = memo(function Pistes({
+  projet,
+  echelle,
+  demi,
+  choix,
+  gestes,
+}: {
+  projet: Projet;
+  echelle: number;
+  demi: number;
+  choix: Choix;
+  gestes: Gestes;
+}) {
+  const debuts = debutsPlans(projet.plans);
+  const total = Math.max(dureeTotale(projet), 1);
+  const largeur = total * echelle;
+  const pas = echelle < 22 ? 10 : echelle < 45 ? 5 : echelle < 90 ? 2 : 1;
+  const graduations = Array.from({ length: Math.floor(total / pas) + 1 }, (_, i) => i * pas);
+  const sousTitres = projet.calques.filter((c) => c.type === "sous-titre");
+  const sons = projet.calques.filter((c) => c.type === "son");
+
+  const blocCalque = (c: Calque) => {
+    const choisi = choix?.id === c.id;
+    return (
+      <div
+        key={c.id}
+        className={`bloc ${c.type} ${choisi ? "choisi" : ""}`}
+        style={{ left: c.debut * echelle, width: Math.max(14, c.duree * echelle) }}
+        onClick={(e) => {
+          e.stopPropagation();
+          gestes.current.choisir({ type: "calque", id: c.id }, c.debut);
+        }}
+        onPointerDown={
+          choisi
+            ? (e) => {
+                gestes.current.commencerGeste();
+                const debut0 = c.debut;
+                suivreGlisser(e, echelle, (d) => gestes.current.calque(c.id, Math.max(0, arrondi(debut0 + d)), c.duree));
+              }
+            : undefined
+        }
+      >
+        {c.type === "sous-titre" ? (
+          <span className="bloc-texte">{c.texte}</span>
+        ) : (
+          <span className="onde" aria-hidden>
+            {Array.from({ length: Math.max(4, Math.floor((c.duree * echelle) / 5)) }, (_, i) => (
+              <i key={i} style={{ height: `${30 + ((i * 37) % 60)}%` }} />
+            ))}
+          </span>
+        )}
+        {choisi ? (
+          <span
+            className="poignee droite"
+            onPointerDown={(e) => {
+              gestes.current.commencerGeste();
+              const duree0 = c.duree;
+              suivreGlisser(e, echelle, (d) => gestes.current.calque(c.id, c.debut, Math.max(0.2, arrondi(duree0 + d))));
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <div className="pistes" style={{ width: largeur + demi * 2, paddingLeft: demi, paddingRight: demi }}>
+      <div className="regle" style={{ width: largeur }}>
+        {graduations.map((s) => (
+          <span key={s} style={{ left: s * echelle }}>
+            {s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}
+          </span>
+        ))}
+      </div>
+
+      <div className="piste piste-sous-titres" style={{ width: largeur }}>
+        {sousTitres.map(blocCalque)}
+      </div>
+
+      <div className="piste piste-plans" style={{ width: largeur }}>
+        {projet.plans.map((p, i) => {
+          const choisi = choix?.id === p.id;
+          const w = p.duree * echelle;
+          return (
+            <div
+              key={p.id}
+              className={`clip ${p.contenu.type} ${choisi ? "choisi" : ""}`}
+              style={{ left: debuts[i] * echelle, width: w }}
+              onClick={(e) => {
+                e.stopPropagation();
+                gestes.current.choisir({ type: "plan", id: p.id }, debuts[i]);
+              }}
+            >
+              <div className="clip-images">
+                {Array.from({ length: Math.max(1, Math.min(5, Math.ceil(w / 46))) }, (_, k) => (
+                  <MiniApercu key={k} projet={projet} plan={p} instant={k === 0 ? 0.6 : 0.2 + (k / 5) * 0.8} />
+                ))}
+              </div>
+              <span className="clip-nom">
+                {nomPlan(p)} · {p.duree}s
+              </span>
+              {choisi ? (
+                <span
+                  className="poignee droite"
+                  onPointerDown={(e) => {
+                    gestes.current.commencerGeste();
+                    const duree0 = p.duree;
+                    suivreGlisser(e, echelle, (d) => gestes.current.dureePlan(p.id, Math.max(0.2, arrondi(duree0 + d))));
+                  }}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="piste piste-sons" style={{ width: largeur }}>
+        {sons.map(blocCalque)}
+      </div>
+    </div>
+  );
+});
+
+/** Petite image d'un plan, dessinée par Remotion comme dans la vidéo finale. */
+const MiniApercu = memo(function MiniApercu({ projet, plan, instant = 0.6 }: { projet: Projet; plan: Plan; instant?: number }) {
+  const { width, height } = dimensions(projet.format);
+  const images = Math.max(1, Math.round(plan.duree * FPS));
+  const seul = useMemo<Projet>(() => ({ ...projet, plans: [plan], calques: [] }), [projet, plan]);
+  return (
+    <Thumbnail
+      component={Montage}
+      inputProps={{ projet: seul }}
+      compositionWidth={width}
+      compositionHeight={height}
+      durationInFrames={images}
+      frameToDisplay={Math.min(images - 1, Math.round(images * instant))}
+      fps={FPS}
+      style={{ height: "100%", aspectRatio: `${width} / ${height}` }}
+    />
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Feuilles et réglages
+
+const FeuilleBas: React.FC<{ titre: string; fermer: () => void; children: React.ReactNode }> = ({ titre, fermer, children }) => (
+  <div className="voile" onClick={fermer}>
+    <div className="feuille" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={titre}>
+      <div className="feuille-tete">
+        <span className="poignee-feuille" />
+        <h2>{titre}</h2>
+        <button className="icone-seule" onClick={fermer} aria-label="Fermer">
+          <Icone nom="fermer" />
+        </button>
+      </div>
+      <div className="feuille-corps">{children}</div>
+    </div>
+  </div>
+);
+
+const AjoutLien: React.FC<{
+  explication: string;
+  choixType?: boolean;
+  ajouter: (src: string, type: "image" | "video") => void;
+}> = ({ explication, choixType, ajouter }) => {
+  const [src, setSrc] = useState("");
+  const [type, setType] = useState<"image" | "video">("video");
+  const valide = /^https:\/\/\S+$/.test(src.trim());
+  return (
+    <>
+      {choixType ? (
+        <div className="segment">
+          <button className={type === "video" ? "actif" : ""} onClick={() => setType("video")}>
+            Vidéo
+          </button>
+          <button className={type === "image" ? "actif" : ""} onClick={() => setType("image")}>
+            Photo
+          </button>
+        </div>
+      ) : null}
+      <label>Lien</label>
+      <input value={src} onChange={(e) => setSrc(e.target.value)} placeholder="https://…" inputMode="url" autoFocus />
+      <p className="discret">{explication}</p>
+      <button className="principal large" disabled={!valide} onClick={() => ajouter(src.trim(), type)}>
+        Ajouter
+      </button>
+    </>
+  );
+};
+
+const Pas: React.FC<{ valeur: number; changer: (v: number) => void; memoriser: () => void; pas?: number; min?: number; max?: number }> = ({
   valeur,
   changer,
+  memoriser,
   pas = 0.5,
   min = 0,
+  max = Infinity,
 }) => (
   <div className="pas">
-    <button onClick={() => changer(Math.max(min, arrondi(valeur - pas)))}>−</button>
+    <button
+      onClick={() => {
+        memoriser();
+        changer(borne(arrondi(valeur - pas), min, max));
+      }}
+    >
+      −
+    </button>
     <input
       type="number"
       inputMode="decimal"
       step={pas}
       value={valeur}
+      onFocus={memoriser}
       onChange={(e) => {
         const v = Number(e.target.value);
-        if (Number.isFinite(v)) changer(Math.max(min, v));
+        if (Number.isFinite(v)) changer(borne(v, min, max));
       }}
     />
-    <button onClick={() => changer(arrondi(valeur + pas))}>+</button>
+    <button
+      onClick={() => {
+        memoriser();
+        changer(borne(arrondi(valeur + pas), min, max));
+      }}
+    >
+      +
+    </button>
   </div>
 );
 
-const ReglagesPlan: React.FC<{ plan: Plan; modifier: (f: (p: Plan) => void) => void }> = ({ plan, modifier }) => {
+const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, memoriser, modifier }) => {
   const c = plan.contenu;
   return (
     <>
-      <h2>{nomPlan(plan)}</h2>
       <label>Durée (secondes)</label>
-      <Pas valeur={plan.duree} min={0.2} changer={(v) => modifier((p) => void (p.duree = Math.max(0.2, v)))} />
+      <Pas valeur={plan.duree} min={0.2} memoriser={memoriser} changer={(v) => modifier((p) => void (p.duree = v))} />
 
       {c.type === "animation" ? (
         <>
           <label>Animation</label>
           <select
             value={c.animation}
+            onFocus={memoriser}
             onChange={(e) =>
               modifier((p) => {
                 if (p.contenu.type === "animation") p.contenu.animation = e.target.value as NomAnimation;
@@ -492,6 +957,7 @@ const ReglagesPlan: React.FC<{ plan: Plan; modifier: (f: (p: Plan) => void) => v
             <ChampAnimation
               key={champ.cle}
               champ={champ}
+              memoriser={memoriser}
               valeur={c.reglages[champ.cle]}
               changer={(v) =>
                 modifier((p) => {
@@ -509,17 +975,17 @@ const ReglagesPlan: React.FC<{ plan: Plan; modifier: (f: (p: Plan) => void) => v
           <label>Lien du fichier</label>
           <input
             value={c.src}
+            onFocus={memoriser}
             onChange={(e) => modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.src = e.target.value)))}
           />
-          <p className="discret">
-            Pour l'instant, colle un lien en https. L'envoi des vidéos depuis ton téléphone arrive à la prochaine
-            étape.
-          </p>
           <label className="coche">
             <input
               type="checkbox"
               checked={c.noirEtBlanc}
-              onChange={(e) => modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.noirEtBlanc = e.target.checked)))}
+              onChange={(e) => {
+                memoriser();
+                modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.noirEtBlanc = e.target.checked)));
+              }}
             />
             Noir et blanc
           </label>
@@ -527,24 +993,34 @@ const ReglagesPlan: React.FC<{ plan: Plan; modifier: (f: (p: Plan) => void) => v
             <input
               type="checkbox"
               checked={c.zoom}
-              onChange={(e) => modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.zoom = e.target.checked)))}
+              onChange={(e) => {
+                memoriser();
+                modifier((p) => void (p.contenu.type !== "animation" && (p.contenu.zoom = e.target.checked)));
+              }}
             />
             Zoom lent
           </label>
           {c.type === "video" ? (
-            <>
-              <label>Commencer la vidéo à (secondes)</label>
-              <Pas
-                valeur={c.debutSource}
-                changer={(v) => modifier((p) => void (p.contenu.type === "video" && (p.contenu.debutSource = v)))}
-              />
-              <label>Volume</label>
-              <Pas
-                valeur={c.volume}
-                pas={0.1}
-                changer={(v) => modifier((p) => void (p.contenu.type === "video" && (p.contenu.volume = Math.min(2, v))))}
-              />
-            </>
+            <div className="ligne-2">
+              <div>
+                <label>Début dans la vidéo (s)</label>
+                <Pas
+                  valeur={c.debutSource}
+                  memoriser={memoriser}
+                  changer={(v) => modifier((p) => void (p.contenu.type === "video" && (p.contenu.debutSource = v)))}
+                />
+              </div>
+              <div>
+                <label>Volume</label>
+                <Pas
+                  valeur={c.volume}
+                  pas={0.1}
+                  max={2}
+                  memoriser={memoriser}
+                  changer={(v) => modifier((p) => void (p.contenu.type === "video" && (p.contenu.volume = v)))}
+                />
+              </div>
+            </div>
           ) : null}
         </>
       )}
@@ -552,9 +1028,10 @@ const ReglagesPlan: React.FC<{ plan: Plan; modifier: (f: (p: Plan) => void) => v
   );
 };
 
-const ChampAnimation: React.FC<{ champ: Champ; valeur: unknown; changer: (v: unknown) => void }> = ({
+const ChampAnimation: React.FC<{ champ: Champ; valeur: unknown; memoriser: () => void; changer: (v: unknown) => void }> = ({
   champ,
   valeur,
+  memoriser,
   changer,
 }) => {
   if (champ.type === "nombre") {
@@ -565,6 +1042,7 @@ const ChampAnimation: React.FC<{ champ: Champ; valeur: unknown; changer: (v: unk
           type="number"
           inputMode="decimal"
           value={typeof valeur === "number" ? valeur : ""}
+          onFocus={memoriser}
           onChange={(e) => changer(e.target.value === "" ? undefined : Number(e.target.value))}
         />
       </>
@@ -574,13 +1052,20 @@ const ChampAnimation: React.FC<{ champ: Champ; valeur: unknown; changer: (v: unk
     return (
       <>
         <label>{champ.libelle}</label>
-        <select value={typeof valeur === "string" ? valeur : champ.options?.[0]} onChange={(e) => changer(e.target.value)}>
+        <div className="segment">
           {champ.options?.map((o) => (
-            <option key={o} value={o}>
+            <button
+              key={o}
+              className={(typeof valeur === "string" ? valeur : champ.options?.[0]) === o ? "actif" : ""}
+              onClick={() => {
+                memoriser();
+                changer(o);
+              }}
+            >
               {o}
-            </option>
+            </button>
           ))}
-        </select>
+        </div>
       </>
     );
   }
@@ -590,6 +1075,7 @@ const ChampAnimation: React.FC<{ champ: Champ; valeur: unknown; changer: (v: unk
         <label>{champ.libelle} (un par ligne)</label>
         <textarea
           value={Array.isArray(valeur) ? (valeur as string[]).join("\n") : ""}
+          onFocus={memoriser}
           onChange={(e) => {
             const l = e.target.value.split("\n");
             changer(l.some((x) => x.trim()) ? l : undefined);
@@ -603,48 +1089,56 @@ const ChampAnimation: React.FC<{ champ: Champ; valeur: unknown; changer: (v: unk
     <>
       <label>{champ.libelle}</label>
       {long ? (
-        <textarea value={typeof valeur === "string" ? valeur : ""} onChange={(e) => changer(e.target.value || undefined)} />
+        <textarea value={typeof valeur === "string" ? valeur : ""} onFocus={memoriser} onChange={(e) => changer(e.target.value || undefined)} />
       ) : (
-        <input value={typeof valeur === "string" ? valeur : ""} onChange={(e) => changer(e.target.value || undefined)} />
+        <input value={typeof valeur === "string" ? valeur : ""} onFocus={memoriser} onChange={(e) => changer(e.target.value || undefined)} />
       )}
     </>
   );
 };
 
-const ReglagesCalque: React.FC<{ calque: Calque; modifier: (f: (c: Calque) => void) => void }> = ({
+const ReglagesCalque: React.FC<{ calque: Calque; memoriser: () => void; modifier: (f: (c: Calque) => void) => void }> = ({
   calque,
+  memoriser,
   modifier,
 }) => (
   <>
-    <h2>{calque.type === "sous-titre" ? "Sous-titre" : "Son"}</h2>
     {calque.type === "sous-titre" ? (
       <>
         <label>Texte</label>
         <textarea
           value={calque.texte}
           maxLength={120}
+          onFocus={memoriser}
           onChange={(e) => modifier((c) => void (c.type === "sous-titre" && (c.texte = e.target.value)))}
         />
       </>
     ) : (
       <>
         <label>Lien du son</label>
-        <input value={calque.src} onChange={(e) => modifier((c) => void (c.type === "son" && (c.src = e.target.value)))} />
-        <label>Volume</label>
-        <Pas valeur={calque.volume} pas={0.1} changer={(v) => modifier((c) => void (c.type === "son" && (c.volume = Math.min(2, v))))} />
-        <label>Fondu (secondes)</label>
-        <Pas valeur={calque.fondu} changer={(v) => modifier((c) => void (c.type === "son" && (c.fondu = Math.min(10, v))))} />
+        <input value={calque.src} onFocus={memoriser} onChange={(e) => modifier((c) => void (c.type === "son" && (c.src = e.target.value)))} />
+        <div className="ligne-2">
+          <div>
+            <label>Volume</label>
+            <Pas valeur={calque.volume} pas={0.1} max={2} memoriser={memoriser} changer={(v) => modifier((c) => void (c.type === "son" && (c.volume = v)))} />
+          </div>
+          <div>
+            <label>Fondu (s)</label>
+            <Pas valeur={calque.fondu} max={10} memoriser={memoriser} changer={(v) => modifier((c) => void (c.type === "son" && (c.fondu = v)))} />
+          </div>
+        </div>
       </>
     )}
     <div className="ligne-2">
       <div>
         <label>Début (s)</label>
-        <Pas valeur={calque.debut} pas={0.1} changer={(v) => modifier((c) => void (c.debut = v))} />
+        <Pas valeur={calque.debut} pas={0.1} memoriser={memoriser} changer={(v) => modifier((c) => void (c.debut = v))} />
       </div>
       <div>
         <label>Durée (s)</label>
-        <Pas valeur={calque.duree} pas={0.1} min={0.1} changer={(v) => modifier((c) => void (c.duree = Math.max(0.1, v)))} />
+        <Pas valeur={calque.duree} pas={0.1} min={0.1} memoriser={memoriser} changer={(v) => modifier((c) => void (c.duree = v))} />
       </div>
     </div>
+    <p className="discret">Astuce : sur la timeline, fais glisser l'élément choisi pour le déplacer, et son bord droit pour changer sa durée.</p>
   </>
 );

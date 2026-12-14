@@ -9,7 +9,7 @@
     "rendu": "remotion render Montage out/video.mp4",
     "typecheck": "tsc -p .",
     "editeur": "vite --config editeur/vite.config.ts",
-    "build:editeur": "vite build --config editeur/vite.config.ts"
+    "build:editeur": "node scripts/icones.mjs && vite build --config editeur/vite.config.ts"
   },
   "dependencies": {
     "@remotion/cli": "4.0.549",
