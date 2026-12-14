@@ -4,6 +4,7 @@ import { Montage } from "../../src/Montage";
 import { FPS, dimensions, verifierProjet, type Projet } from "../../src/projet";
 import { Icone } from "./Icone";
 import "./accueil.css";
+import { Espace } from "./Espace";
 
 const Trait: React.FC<{ d: string; taille?: number }> = ({ d, taille = 22 }) => (
   <svg width={taille} height={taille} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -127,6 +128,8 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
       </button>
 
       {message ? <p className="erreur-envoi">{message}</p> : null}
+
+      <Espace />
 
       <h2 className="accueil-section">Mes projets</h2>
       {liste.length === 0 ? (

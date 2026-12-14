@@ -42,3 +42,11 @@
 .choix-format .cadre { display: block; border: 2px solid var(--texte); border-radius: 4px; }
 .choix-format .cadre.verticale { width: 27px; height: 48px; }
 .choix-format .cadre.horizontale { width: 64px; height: 36px; margin: 6px 0; }
+.espace { margin-top: 16px; background: var(--surface); border: 1px solid var(--ligne); border-radius: 14px; padding: 12px 14px; }
+.espace-tete { width: 100%; background: transparent; padding: 0; min-height: 0; display: flex; justify-content: space-between; align-items: center; text-align: left; }
+.espace-tete strong { display: block; }
+.espace .barre-envoi { margin-top: 10px; }
+.liste-fichiers { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.liste-fichiers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--ligne); }
+.liste-fichiers li > span { display: flex; flex-direction: column; }
+.liste-fichiers .effacer { color: var(--danger); background: transparent; min-height: 32px; padding: 4px 8px; }

@@ -5,6 +5,8 @@
 //   POST /lien      {"chemin"}                    -> lien de lecture signé, valable un an
 //   POST /place                                     -> place utilisée et limite
 //   POST /oublier                                   -> retire le code de cet appareil
+//   POST /fichiers                                  -> liste des fichiers envoyés (nom, taille, date, type)
+//   POST /supprimer {"chemin"}                      -> efface un fichier envoyé, pour de bon
 // Déployée sans vérification JWT : le code d'appareil décide.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -112,6 +114,31 @@ Deno.serve(async (req) => {
     const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(chemin, 365 * 24 * 3600);
     if (error || !data) return repondre({ erreur: error?.message ?? "lien" }, 404);
     return repondre({ url: data.signedUrl });
+  }
+
+  if (route === "fichiers") {
+    const fichiers: { chemin: string; taille: number; type: string; date: string }[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await sb.storage.from(BUCKET).list("rushs", { limit: 1000, offset, sortBy: { column: "created_at", order: "desc" } });
+      if (error || !data?.length) break;
+      for (const o of data) {
+        fichiers.push({
+          chemin: `rushs/${o.name}`,
+          taille: Number(o.metadata?.size ?? 0),
+          type: String(o.metadata?.mimetype ?? ""),
+          date: String(o.created_at ?? ""),
+        });
+      }
+      if (data.length < 1000) break;
+    }
+    return repondre({ fichiers, limite: LIMITE });
+  }
+
+  if (route === "supprimer") {
+    const chemin = String(corps.chemin ?? "");
+    if (!/^rushs\/[\w.-]+$/.test(chemin)) return repondre({ erreur: "chemin" }, 400);
+    const { error } = await sb.storage.from(BUCKET).remove([chemin]);
+    return error ? repondre({ erreur: error.message }, 500) : repondre({ ok: true });
   }
 
   return repondre({ erreur: "route" }, 404);
