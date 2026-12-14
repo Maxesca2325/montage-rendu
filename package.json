@@ -15,6 +15,7 @@
     "@remotion/cli": "4.0.549",
     "@remotion/google-fonts": "4.0.549",
     "@remotion/player": "^4.0.549",
+    "mediabunny": "^1.66.7",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "remotion": "4.0.549",

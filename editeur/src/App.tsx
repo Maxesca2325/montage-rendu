@@ -15,6 +15,7 @@ import {
 } from "../../src/projet";
 import exemple from "../../projets/exemple-decryptage.json";
 import { Icone, type NomIcone } from "./Icone";
+import { compresserVideo, doitCompresser } from "./compression";
 import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, utiliserCode } from "./stockage";
 
 const CLE = "montage-projet";
@@ -886,6 +887,7 @@ const AjoutLien: React.FC<{
   const [src, setSrc] = useState("");
   const [type, setType] = useState<"image" | "video">("video");
   const [avance, setAvance] = useState<number | null>(null);
+  const [etape, setEtape] = useState<"compression" | "envoi">("envoi");
   const [erreur, setErreur] = useState("");
   const valide = /^https:\/\/\S+$/.test(src.trim());
 
@@ -894,16 +896,23 @@ const AjoutLien: React.FC<{
     entree.type = "file";
     if (accepter) entree.accept = accepter;
     entree.onchange = async () => {
-      const f = entree.files?.[0];
-      if (!f || !ajouterFichier) return;
+      const choisi = entree.files?.[0];
+      if (!choisi || !ajouterFichier) return;
       setErreur("");
-      if (f.size > 50 * 1024 * 1024) {
-        setErreur(`Ce fichier fait ${Math.round(f.size / 1048576)} Mo, et la limite est de 50 Mo. Raccourcis la vidéo ou baisse sa qualité, puis réessaie.`);
+      if (choisi.size > 50 * 1024 * 1024 && !doitCompresser(choisi)) {
+        setErreur(`Ce fichier fait ${Math.round(choisi.size / 1048576)} Mo, et la limite est de 50 Mo.`);
         return;
       }
       try {
         setAvance(0);
-        const duree = await dureeMedia(f);
+        const duree = await dureeMedia(choisi);
+        let f = choisi;
+        if (doitCompresser(choisi)) {
+          setEtape("compression");
+          f = await compresserVideo(choisi, setAvance);
+          setAvance(0);
+        }
+        setEtape("envoi");
         const url = await envoyerFichier(f, setAvance);
         ajouterFichier(url, f.type.startsWith("image") ? "image" : "video", duree);
       } catch (e) {
@@ -926,7 +935,9 @@ const AjoutLien: React.FC<{
         <>
           <button className="principal large" onClick={choisirFichier} disabled={avance !== null}>
             <Icone nom="exporter" taille={18} />
-            {avance === null ? "Depuis ton téléphone" : `Envoi… ${Math.round(avance * 100)} %`}
+            {avance === null
+              ? "Depuis ton téléphone"
+              : `${etape === "compression" ? "Compression" : "Envoi"}… ${Math.round(avance * 100)} %`}
           </button>
           {avance !== null ? (
             <div className="barre-envoi">
@@ -934,7 +945,10 @@ const AjoutLien: React.FC<{
             </div>
           ) : null}
           {erreur ? <p className="erreur-envoi">{erreur}</p> : null}
-          <p className="discret">Jusqu'à 50 Mo par fichier, dans ton espace privé de 300 Mo.</p>
+          <p className="discret">
+            Une vidéo de plus de 50 Mo est compressée sur ton téléphone avant l'envoi, en gardant le 1080p. Garde l'écran allumé
+            pendant ce temps. Ton espace privé fait 300 Mo.
+          </p>
         </>
       ) : null}
       {choixType ? (
