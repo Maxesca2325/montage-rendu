@@ -1,15 +1,27 @@
 import { Composition } from "remotion";
-import { EssaiDecryptage } from "./EssaiDecryptage";
+import { Montage } from "./Montage";
+import { FPS, dimensions, dureeTotale, verifierProjet, type Projet } from "./projet";
+import exemple from "../projets/exemple-decryptage.json";
 
-// Short d'essai : 60 secondes, 1080x1920, 30 images par seconde.
-// Il sert à mesurer le temps de rendu sur GitHub Actions.
+// Une seule composition, « Montage », qui lit le projet reçu en paramètre
+// (--props au rendu). Sans paramètre, elle montre le projet d'exemple.
 export const RemotionRoot: React.FC = () => (
   <Composition
-    id="EssaiDecryptage"
-    component={EssaiDecryptage}
-    durationInFrames={60 * 30}
-    fps={30}
+    id="Montage"
+    component={Montage}
+    fps={FPS}
     width={1080}
     height={1920}
+    durationInFrames={FPS}
+    defaultProps={{ projet: exemple as unknown as Projet }}
+    calculateMetadata={({ props }) => {
+      const r = verifierProjet(props.projet);
+      if (!r.ok) throw new Error(`Projet invalide :\n${r.erreurs.join("\n")}`);
+      return {
+        props: { projet: r.projet },
+        ...dimensions(r.projet.format),
+        durationInFrames: Math.max(1, Math.round(dureeTotale(r.projet) * FPS)),
+      };
+    }}
   />
 );

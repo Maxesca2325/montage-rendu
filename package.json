@@ -1,17 +1,21 @@
 {
   "name": "montage-rendu",
   "private": true,
+  "type": "module",
   "description": "Rendu des vidéos de l'outil de montage de Max (Remotion + GitHub Actions)",
   "scripts": {
     "studio": "remotion studio",
-    "render:essai": "remotion render EssaiDecryptage out/essai-decryptage.mp4"
+    "verifier": "node scripts/verifier.mjs",
+    "rendu": "remotion render Montage out/video.mp4",
+    "typecheck": "tsc -p ."
   },
   "dependencies": {
     "@remotion/cli": "4.0.549",
     "@remotion/google-fonts": "4.0.549",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "remotion": "4.0.549"
+    "remotion": "4.0.549",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react": "19.2.0",

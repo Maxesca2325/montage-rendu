@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "titre": "Exemple du pack Décryptage",
+  "format": "9:16",
+  "pack": "decryptage",
+  "plans": [
+    { "id": "p1", "duree": 2, "contenu": { "type": "animation", "animation": "accroche", "reglages": { "ligne": "Qui monte", "motCle": "cette vidéo ?" } } },
+    { "id": "p2", "duree": 2, "contenu": { "type": "animation", "animation": "carte-phrase", "reglages": { "texte": "Une IA." } } },
+    { "id": "p3", "duree": 4, "contenu": { "type": "animation", "animation": "fiche-chiffre", "reglages": { "etiquette": "Rendu / Essai / 2026", "valeur": 60, "unite": " s", "legende": "De motion design" } } },
+    { "id": "p4", "duree": 6, "contenu": { "type": "animation", "animation": "grille", "reglages": { "etiquette": "Exemple / Part du total", "pourcentage": 61 } } },
+    { "id": "p5", "duree": 6, "contenu": { "type": "animation", "animation": "barre-vote", "reglages": { "etiquette": "Exemple / Vote", "pourcentage": 61, "legende": "La majorité." } } },
+    { "id": "p6", "duree": 1, "contenu": { "type": "animation", "animation": "logo-clignote", "reglages": { "lettre": "M" } } },
+    { "id": "p7", "duree": 8, "contenu": { "type": "animation", "animation": "equation", "reglages": { "etiquette": "Règle / Pack Décryptage", "gauche": "1 idée", "droite": "1 carte", "coches": 10 } } },
+    { "id": "p8", "duree": 10, "contenu": { "type": "animation", "animation": "coupes-rapides", "reglages": { "mots": ["Coupes", "rapides.", "Une", "idée", "par", "carte.", "Rythme", "serré.", "Zéro", "temps mort."] } } },
+    { "id": "p9", "duree": 7, "contenu": { "type": "animation", "animation": "chute", "reglages": { "etiquette": "Étape 2 / Résultat", "ligne1": "Format", "ligne2": "validé." } } },
+    { "id": "p10", "duree": 14, "contenu": { "type": "animation", "animation": "fin", "reglages": { "question1": "On monte quoi", "question2": "ensuite ?", "choix": ["Shorts", "YouTube", "Pub"], "appel": "Dis-le-moi en commentaire" } } }
+  ],
+  "calques": [
+    { "id": "s1", "type": "sous-titre", "debut": 4.3, "duree": 3.5, "texte": "Un projet, c'est un fichier" },
+    { "id": "s2", "type": "sous-titre", "debut": 8.3, "duree": 5.5, "texte": "que ton IA peut remplir" },
+    { "id": "s3", "type": "sous-titre", "debut": 21.3, "duree": 7.5, "texte": "et que GitHub transforme en vidéo" }
+  ]
+}
