@@ -1,0 +1,193 @@
+{
+  "titre": "Exemple audio qui pilote l'animation",
+  "format": "9:16",
+  "version": 1,
+  "pack": "decryptage",
+  "couleurs": {
+    "accent": "#1f3fe0",
+    "clair": "#efeeea",
+    "sombre": "#0b0d12"
+  },
+  "calques": [],
+  "plans": [
+    {
+      "id": "libre-audio",
+      "duree": 6,
+      "contenu": {
+        "type": "scene-libre",
+        "fond": "sombre",
+        "pistesAudio": [
+          {
+            "id": "niveau-preuve",
+            "nom": "Niveaux de preuve synthétiques",
+            "source": "ia",
+            "etat": "prete",
+            "pas": 0.1,
+            "decalage": 0,
+            "niveaux": [
+              0.55,
+              0.348,
+              0.22,
+              0.138,
+              0.087,
+              0.666,
+              0.418,
+              0.262,
+              0.164,
+              0.102,
+              0.775,
+              0.482,
+              0.3,
+              0.186,
+              0.115,
+              0.868,
+              0.536,
+              0.331,
+              0.204,
+              0.126,
+              0.94,
+              0.577,
+              0.354,
+              0.216,
+              0.132,
+              0.049,
+              0.03,
+              0.018,
+              0.011,
+              0.007,
+              1,
+              0.606,
+              0.367,
+              0.222,
+              0.134,
+              0.985,
+              0.593,
+              0.357,
+              0.214,
+              0.129,
+              0.94,
+              0.562,
+              0.336,
+              0.201,
+              0.12,
+              0.868,
+              0.516,
+              0.307,
+              0.182,
+              0.108,
+              0.775,
+              0.458,
+              0.27,
+              0.159,
+              0.093,
+              0.666,
+              0.39,
+              0.228,
+              0.133,
+              0.078,
+              0.55
+            ]
+          }
+        ],
+        "elements": [
+          {
+            "id": "halo",
+            "type": "cercle",
+            "x": 50,
+            "y": 38,
+            "largeur": 62,
+            "hauteur": 35,
+            "couleur": "#1f3fe0",
+            "ordre": 0,
+            "audioPilote": {
+              "piste": "niveau-preuve",
+              "propriete": "opacite",
+              "force": 0.75,
+              "seuil": 0.05,
+              "lissage": 0.2,
+              "inverser": true
+            }
+          },
+          {
+            "id": "cercle-voix",
+            "type": "cercle",
+            "x": 50,
+            "y": 38,
+            "largeur": 34,
+            "hauteur": 19,
+            "couleur": "#e0a31f",
+            "ordre": 2,
+            "audioPilote": {
+              "piste": "niveau-preuve",
+              "propriete": "echelle",
+              "force": 0.45,
+              "seuil": 0.08,
+              "lissage": 0.1
+            }
+          },
+          {
+            "id": "titre",
+            "type": "texte",
+            "x": 50,
+            "y": 16,
+            "largeur": 92,
+            "hauteur": 14,
+            "couleur": "#efeeea",
+            "texte": "Le son pilote l'image",
+            "tailleTexte": 68,
+            "ordre": 3,
+            "audioPilote": {
+              "piste": "niveau-preuve",
+              "propriete": "echelle",
+              "force": 0.12,
+              "seuil": 0.2,
+              "lissage": 0.3
+            }
+          },
+          {
+            "id": "barre-musique",
+            "type": "rectangle",
+            "x": 50,
+            "y": 74,
+            "largeur": 12,
+            "hauteur": 11,
+            "couleur": "#d64545",
+            "rayon": 24,
+            "ordre": 2,
+            "audioPilote": {
+              "piste": "niveau-preuve",
+              "propriete": "echelleY",
+              "force": 1.6,
+              "seuil": 0.05,
+              "lissage": 0.05
+            }
+          },
+          {
+            "id": "sol",
+            "type": "rectangle",
+            "x": 50,
+            "y": 88,
+            "largeur": 92,
+            "hauteur": 1.2,
+            "couleur": "#efeeea",
+            "rayon": 6,
+            "ordre": 1
+          },
+          {
+            "id": "note",
+            "type": "texte",
+            "x": 50,
+            "y": 94,
+            "largeur": 92,
+            "hauteur": 8,
+            "couleur": "#efeeea",
+            "texte": "Preuve synthétique, vrai son à analyser dans l'éditeur",
+            "tailleTexte": 34,
+            "gras": false,
+            "ordre": 3
+          }
+        ]
+      }
+    }
+  ]
+}

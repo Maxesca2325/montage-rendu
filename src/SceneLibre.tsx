@@ -14,6 +14,9 @@ import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnage
 // et le masque polygone découpe le dessin fini, dans ElementVue ci-dessous.
 // Étape 28 : ressorts et physique sont calculés dans aplatirElements,
 // par les formules directes de src/physique.ts, déterministes.
+// Étape 29 : l'audio qui pilote l'animation est calculé dans
+// aplatirElements depuis les pistes de niveaux gardées dans le projet,
+// par src/audioPilote.ts, donc même pulse dans l'aperçu et l'export.
 // Étape 25 : les expressions simples sont calculées dans aplatirElements
 // et texteCompteur, partagés avec l'aperçu serveur, donc même image.
 // Étape 24 : étalonnage et flou de mouvement sont des filtres SVG définis
@@ -284,6 +287,9 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
     // Étape 26 : les pistes collent les éléments suivis au point de la
     // vidéo de fond, même calcul dans l'aperçu et dans l'export.
     pistesSuivi: contenu.pistesSuivi,
+    // Étape 29 : les pistes de niveaux sonores pilotent les éléments
+    // qui portent audioPilote, même calcul dans l'aperçu et l'export.
+    pistesAudio: contenu.pistesAudio,
   });
   // Étape 24 : étalonnage de scène, fond compris, puis grain et
   // vignettage par-dessus. Mêmes calculs que l'aperçu serveur.

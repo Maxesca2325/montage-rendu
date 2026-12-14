@@ -341,6 +341,11 @@ export async function rendreApercuPng(
       // Étape 26 : mêmes pistes de suivi que le rendu, les éléments
       // collés sont à la vraie position du point suivi.
       pistesSuivi: planActif.contenu.pistesSuivi,
+      // Étape 29 : mêmes pistes de niveaux sonores que le rendu, les
+      // éléments pilotés par l'audio sont à leur vraie taille, place
+      // et opacité à cet instant. Le serveur ne décode pas le son, le
+      // niveau vient de la piste gardée dans le projet.
+      pistesAudio: planActif.contenu.pistesAudio,
     })
       .map((plat) => {
         let sortie = dessiner(plat);

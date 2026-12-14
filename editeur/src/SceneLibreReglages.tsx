@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Physique, type Plan, type PointMasque } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type CalqueSon, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Physique, type Plan, type PointMasque } from "../../src/projet";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { PHYSIQUE_CHUTE_DEFAUT, PHYSIQUE_RESSORT_DEFAUT } from "../../src/physique";
 import { Curseur } from "./Effets";
 import { SuiviMouvement } from "./SuiviMouvement";
 import { Rotoscopie } from "./Rotoscopie";
+import { AudioPiloteSection } from "./AudioPilote";
 
 // Étape 18 : retouche d'une scène libre dans l'éditeur. Liste des éléments,
 // toucher un élément, régler texte, couleur, position et taille. Les images
@@ -46,6 +47,10 @@ import { Rotoscopie } from "./Rotoscopie";
 // image ou une vidéo, le sujet devient un élément vidéo ou image de la
 // scène, le détourage tourne dans le navigateur et le contour devient
 // son masque libre, animé pour une vidéo.
+// Étape 29 : audio qui pilote l'animation, section AudioPiloteSection
+// de l'élément choisi. On choisit la source son et la propriété, on
+// lance l'analyse gratuite sur le téléphone, on règle force, lissage
+// et seuil, et l'aperçu montre le pulse.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -194,9 +199,13 @@ export const ReglagesSceneLibre: React.FC<{
   contenu: ContenuSceneLibre;
   format: "9:16" | "16:9";
   dureePlan: number;
+  // Étape 29 : début du plan dans le projet et calques son, pour aligner
+  // l'analyse audio sur le plan.
+  debutPlan?: number;
+  sons?: CalqueSon[];
   memoriser: () => void;
   modifier: (f: (p: Plan) => void) => void;
-}> = ({ contenu: c, format, dureePlan, memoriser, modifier }) => {
+}> = ({ contenu: c, format, dureePlan, debutPlan = 0, sons = [], memoriser, modifier }) => {
   const entrees = lister(c.elements, 0, null);
   const [choisi, setChoisi] = useState<string | null>(c.elements[0]?.id ?? null);
   const entree = entrees.find((e) => e.element.id === choisi) ?? entrees[0];
@@ -1458,6 +1467,17 @@ export const ReglagesSceneLibre: React.FC<{
             memoriser={memoriser}
             modifier={modifier}
             choisirElement={(id) => setChoisi(id)}
+          />
+
+          <AudioPiloteSection
+            key={`audio-${element.id}`}
+            contenu={c}
+            element={element}
+            dureePlan={dureePlan}
+            debutPlan={debutPlan}
+            sons={sons}
+            memoriser={memoriser}
+            modifier={modifier}
           />
 
           <label>Expressions simples</label>

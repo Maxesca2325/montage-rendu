@@ -3,7 +3,8 @@
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
 import { physiqueA } from "./physique.ts";
-import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, Expression, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PisteSuivi, PointMasque, PointSuivi } from "./projet";
+import { effetAudioPilote, niveauAudioA } from "./audioPilote.ts";
+import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, Expression, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PisteAudio, PisteSuivi, PointMasque, PointSuivi } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -898,13 +899,17 @@ const deformationAvecEcrasement = (
   element: ElementLibre,
   ecrasement: number,
   t: number,
+  facteurY = 1,
 ): ValeursDeformation => {
   const deformation = valeursDeformation(element.deformation, t);
-  if (ecrasement <= 0) return deformation;
+  if (ecrasement <= 0 && facteurY === 1) return deformation;
   return {
     ...deformation,
     echelleX: deformation.echelleX * (1 + ecrasement * 0.6),
-    echelleY: deformation.echelleY * (1 - ecrasement),
+    // Étape 29 : la hauteur pilotée par l'audio multiplie la même
+    // déformation verticale, donc même barre dans le rendu Remotion et
+    // même matrice dans l'aperçu serveur.
+    echelleY: deformation.echelleY * (1 - ecrasement) * facteurY,
   };
 };
 
@@ -912,7 +917,7 @@ export const aplatirElements = (
   elements: ElementLibre[],
   t: number,
   rapport = 9 / 16,
-  options?: { dureePlan?: number; pistesSuivi?: PisteSuivi[] },
+  options?: { dureePlan?: number; pistesSuivi?: PisteSuivi[]; pistesAudio?: PisteAudio[] },
 ): ElementAplati[] => {
   const sortie: { plat: ElementAplati; chemin: number[]; rang: number }[] = [];
   let rang = 0;
@@ -934,6 +939,9 @@ export const aplatirElements = (
       x: number; y: number; echelle: number; rotation: number;
       opacite: number; profondeur: number; valeurs: ValeursElement;
       ecrasement: number;
+      // Étape 29 : hauteur pilotée par l'audio, facteur propre à
+      // l'élément en boîte. 1 : hauteur normale.
+      facteurY: number;
     };
     const memoNiveau = new Map<string, NiveauTr>();
 
@@ -1082,6 +1090,32 @@ export const aplatirElements = (
         v.rotation += resultat.rotation;
         ecrasement = resultat.ecrasement;
       }
+      // Étape 29 : audio qui pilote l'animation. Après les images
+      // clés, les expressions et la physique, le niveau sonore de la
+      // piste gardée dans le projet grandit, efface ou déplace
+      // l'élément autour de sa place posée. Même piste et même instant,
+      // même image dans l'aperçu, render_frame et l'export, car le
+      // niveau vient de la piste et pas d'un nouveau décodage du son.
+      // Une piste à analyser ou introuvable laisse l'élément à sa
+      // place. Un groupe piloté emmène ses enfants d'un bloc, un enfant
+      // piloté bouge dans son groupe ou sous son parent.
+      let facteurY = 1;
+      if (e.audioPilote) {
+        const pisteAudio = (options?.pistesAudio ?? []).find(
+          (pt) => pt.id === e.audioPilote!.piste,
+        );
+        if (pisteAudio && pisteAudio.niveaux.length) {
+          const effet = effetAudioPilote(
+            e.audioPilote,
+            niveauAudioA(pisteAudio, e.audioPilote, instant),
+          );
+          v.x += effet.x;
+          v.y += effet.y;
+          v.echelle *= effet.echelle;
+          v.opacite *= effet.opacite;
+          facteurY = effet.facteurY;
+        }
+      }
       // Étape 26 : suivi de mouvement. Après les images clés et les
       // expressions, le centre de l'élément se colle au point suivi de
       // sa piste, plus son décalage, mélangé par force. Seulement au
@@ -1119,6 +1153,7 @@ export const aplatirElements = (
         profondeur: (tp?.profondeur ?? 0) + (e.profondeur ?? 0),
         valeurs: v,
         ecrasement,
+        facteurY,
       };
       memoNiveau.set(cle, tr);
       return tr;
@@ -1220,7 +1255,12 @@ export const aplatirElements = (
           opacite: tr.opacite,
           profondeur: tr.profondeur,
           masques: masquePropre ? [...tr.masques, masquePropre] : tr.masques,
-          deformation: deformationAvecEcrasement(e, tr.ecrasementHerite ?? 0, t),
+          deformation: deformationAvecEcrasement(
+            e,
+            tr.ecrasementHerite ?? 0,
+            t,
+            niveauDe(e, t, new Set()).facteurY,
+          ),
           etalonnage: valeursEtalonnage(e.etalonnage ?? tr.etalonnageHerite, t),
           flouConfig: valeursFlouMouvement(e.flouMouvement ?? tr.flouHerite, t),
           vitesse: { x: 0, y: 0 },
@@ -1340,10 +1380,10 @@ export const sceneAplatie = (
   camera: CameraScene | undefined,
   t: number,
   rapport = 9 / 16,
-  options?: { flouMouvement?: FlouMouvement; dureePlan?: number; pistesSuivi?: PisteSuivi[] },
+  options?: { flouMouvement?: FlouMouvement; dureePlan?: number; pistesSuivi?: PisteSuivi[]; pistesAudio?: PisteAudio[] },
 ): ElementAplati[] => {
   const plats = appliquerCamera(
-    aplatirElements(elements, t, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi }),
+    aplatirElements(elements, t, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi, pistesAudio: options?.pistesAudio }),
     camera,
     t,
     rapport,
@@ -1359,11 +1399,11 @@ export const sceneAplatie = (
     return plats.map((plat, i) => (configs[i] ? { ...plat, flouConfig: configs[i] } : plat));
   const pas = 1 / 60;
   const avant = new Map(
-    appliquerCamera(aplatirElements(elements, t - pas, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi }), camera, t - pas, rapport)
+    appliquerCamera(aplatirElements(elements, t - pas, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi, pistesAudio: options?.pistesAudio }), camera, t - pas, rapport)
       .map((plat) => [plat.element.id, plat]),
   );
   const apres = new Map(
-    appliquerCamera(aplatirElements(elements, t + pas, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi }), camera, t + pas, rapport)
+    appliquerCamera(aplatirElements(elements, t + pas, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi, pistesAudio: options?.pistesAudio }), camera, t + pas, rapport)
       .map((plat) => [plat.element.id, plat]),
   );
   return plats.map((plat, i) => {

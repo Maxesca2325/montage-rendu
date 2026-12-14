@@ -722,6 +722,89 @@ export const schemaPhysique = z.discriminatedUnion("mode", [
 ]);
 export type Physique = z.infer<typeof schemaPhysique>;
 
+// Étape 29 : audio qui pilote l'animation d'un élément libre.
+//
+// Une piste audio est la suite des niveaux sonores d'une voix ou d'une
+// musique, un niveau de 0 à 1 tous les pas secondes depuis le début du
+// plan, plus decalage si le premier niveau ne tombe pas au début du plan.
+// Elle est légère : à 0,05 s par niveau, une minute tient en 1200 nombres
+// arrondis. Elle est gardée dans le projet, donc le même niveau pilote la
+// même image dans l'aperçu du téléphone, dans render_frame et dans
+// l'export, sans redécoder le son. L'analyse se fait gratuitement dans le
+// navigateur du téléphone (Web Audio, comme l'étape 8) ou la piste arrive
+// toute faite par l'IA. Le serveur ne décode pas le son.
+//
+// source dit d'où vient le niveau : calque pour un calque son du projet
+// (voix off, musique, bruitage, calqueId et src gardés pour relancer
+// l'analyse), video-fond pour le son de la vidéo de fond de la scène, ia
+// pour des niveaux fournis par l'IA, manuelle pour des niveaux posés à la
+// main. etat a-analyser : la source est désignée, les niveaux restent à
+// calculer dans l'éditeur, section Audio qui pilote l'animation. etat
+// prete : les niveaux sont là et pilotent déjà. debutSource et vitesse
+// disent le passage source analysé, comme pour une vidéo de fond.
+// Plafonds techniques pour le téléphone : 4 pistes par scène, 3600
+// niveaux par piste, 60 éléments pilotés par scène.
+export const SOURCES_AUDIO = ["calque", "video-fond", "ia", "manuelle"] as const;
+export type SourceAudio = (typeof SOURCES_AUDIO)[number];
+
+export const schemaPisteAudio = z.object({
+  id: z.string().min(1).max(60),
+  nom: z.string().max(60).default(""),
+  source: z.enum(SOURCES_AUDIO).default("calque"),
+  etat: z.enum(["a-analyser", "prete"]).default("prete"),
+  // Calque son du projet qui porte la voix ou la musique, si source calque.
+  calqueId: z.string().min(1).max(60).optional(),
+  // Lien du fichier analysé, gardé pour relancer l'analyse dans l'éditeur
+  // même si le calque a bougé. Absent pour des niveaux fournis par l'IA.
+  src: lien.optional(),
+  debutSource: moment.default(0),
+  vitesse: z.number().min(0.25).max(4).default(1),
+  // Moment du plan où tombe le premier niveau, en secondes. 0 par défaut,
+  // positif si le son commence après le début du plan.
+  decalage: z.number().min(-3600).max(3600).default(0),
+  // Secondes de plan entre deux niveaux. 0,05 donne 20 niveaux par seconde.
+  pas: z.number().min(0.02).max(0.5).default(0.05),
+  // Niveaux sonores de 0 (silence) à 1 (le plus fort du passage analysé).
+  niveaux: z.array(z.number().min(0).max(1)).max(3600).default([]),
+});
+export type PisteAudio = z.infer<typeof schemaPisteAudio>;
+
+// Le pilotage d'un élément par une piste audio. Il s'ajoute après les
+// images clés, les expressions et la physique, autour de la place posée.
+// propriete dit ce que le niveau fait bouger :
+// - echelle : la taille grandit avec le son, facteur 1 plus force fois le
+//   niveau. Un cercle qui pulse sur la voix, un titre qui respire.
+// - echelleY : la hauteur seule grandit, même facteur, pour une barre qui
+//   suit la musique. Éléments en boîte seulement, comme la déformation,
+//   et pas sur un parent suivi par d'autres éléments.
+// - opacite : l'opacité suit le son, de 1 moins force dans le silence à 1
+//   au plus fort, multipliée à l'opacité posée.
+// - x et y : la position glisse de force % du cadre au plus fort, force
+//   négative pour monter ou partir à gauche quand le son monte.
+// force se règle donc selon la propriété : 0 à 2 pour echelle et
+// echelleY, 0 à 1 pour opacite, -50 à 50 pour x et y, en % du cadre.
+// seuil ignore les niveaux sous lui, bruit de fond compris, puis le reste
+// est remis de 0 à 1. lissage, en secondes, adoucit le niveau autour de
+// l'instant, 0 suit chaque attaque, 0,3 donne un mouvement doux. inverser
+// retourne le niveau : le silence donne 1, le plus fort donne 0, pour un
+// halo qui s'efface quand la voix parle. Un groupe peut être piloté, ses
+// enfants bougent d'un bloc, sauf en echelleY. Plusieurs éléments peuvent
+// partager la même piste, chacun avec sa propriété et sa force.
+export const PROPRIETES_AUDIO = ["echelle", "echelleY", "opacite", "x", "y"] as const;
+export type ProprieteAudio = (typeof PROPRIETES_AUDIO)[number];
+
+export const schemaAudioPilote = z.strictObject({
+  piste: z.string().min(1).max(60),
+  propriete: z.enum(PROPRIETES_AUDIO).default("echelle"),
+  force: z.number().min(-50).max(50).default(0.35),
+  // Niveaux sous le seuil comptent pour du silence, de 0 à 0,95.
+  seuil: z.number().min(0).max(0.95).default(0.08),
+  // Lissage du niveau, en secondes autour de l'instant, de 0 à 1.
+  lissage: z.number().min(0).max(1).default(0.12),
+  inverser: z.boolean().default(false),
+});
+export type AudioPilote = z.infer<typeof schemaAudioPilote>;
+
 // Étape 26 : vidéo de fond d'une scène libre. La vidéo joue derrière les
 // éléments, plein cadre recadré comme un plan vidéo, et les éléments
 // collés à une piste suivent un point de cette vidéo. debutSource et
@@ -833,6 +916,9 @@ export const schemaElementLibre = z.object({
   suivi: schemaSuiviElement.optional(),
   // Étape 28 : ressort ou chute autour de sa place. Absent : rien ne change.
   physique: schemaPhysique.optional(),
+  // Étape 29 : le niveau sonore d'une piste audio pilote cet élément.
+  // Absent : rien ne change.
+  audioPilote: schemaAudioPilote.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -870,6 +956,19 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   let totalDetourages = 0;
   // Étape 28 : plafond technique d'éléments avec physique dans la scène.
   let totalPhysiques = 0;
+  // Étape 29 : plafond technique d'éléments pilotés par l'audio.
+  let totalPilotesAudio = 0;
+  // Étape 29 : ids suivis comme parent par un autre élément, pour refuser
+  // echelleY sur un parent, dont la hauteur étirée ne suivrait pas les
+  // enfants posés autour de lui.
+  const parentsSuivis = new Set<string>();
+  const collecterParents = (niveau: ElementLibre[]) => {
+    for (const e of niveau) {
+      if (e.parent) parentsSuivis.add(e.parent);
+      collecterParents(e.enfants);
+    }
+  };
+  collecterParents(elements);
   const visiter = (niveau: ElementLibre[], profondeur: number) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
     // Étape 25 : dépendances du niveau, parentage et cibles d'expressions
@@ -1014,6 +1113,35 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         if (e.suivi)
           erreurs.push(`${e.id} : physique et suivi de mouvement ensemble refusés, choisis l'un des deux`);
       }
+      // Étape 29 : pilotage audio, force selon la propriété et hauteur
+      // seule réservée aux éléments en boîte, comme la déformation.
+      if (e.audioPilote) {
+        totalPilotesAudio++;
+        const pilote = e.audioPilote;
+        const bornesForce: Record<string, [number, number, string]> = {
+          echelle: [0, 2, "0 à 2"],
+          echelleY: [0, 2, "0 à 2"],
+          opacite: [0, 1, "0 à 1"],
+          x: [-50, 50, "-50 à 50, en % du cadre"],
+          y: [-50, 50, "-50 à 50, en % du cadre"],
+        };
+        const [bas, haut, dit] = bornesForce[pilote.propriete];
+        if (pilote.force < bas || pilote.force > haut)
+          erreurs.push(
+            `${e.id} : force audio sur ${pilote.propriete} hors bornes, ${dit}, reçu ${pilote.force}`,
+          );
+        if (
+          pilote.propriete === "echelleY" &&
+          !["texte", "compteur", "image", "video", "rectangle", "cercle"].includes(e.type)
+        )
+          erreurs.push(
+            `${e.id} : audio sur la hauteur seulement pour texte, compteur, image, vidéo, rectangle et cercle, pas pour ${e.type}, choisis echelle pour un groupe`,
+          );
+        if (pilote.propriete === "echelleY" && parentsSuivis.has(e.id))
+          erreurs.push(
+            `${e.id} : audio sur la hauteur refusé sur un parent suivi par d'autres éléments, choisis echelle ou pilote chaque enfant`,
+          );
+      }
       if (e.suivi && e.parent)
         erreurs.push(`${e.id} : suivi de mouvement et parent en même temps refusés, choisis l'un des deux`);
       if (e.parent) {
@@ -1044,6 +1172,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
     erreurs.push(`trop d'expressions : ${totalExpressions} dans la scène, 120 au plus (plafond technique pour le téléphone)`);
   if (totalPhysiques > 60)
     erreurs.push(`trop d'éléments avec physique : ${totalPhysiques} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
+  if (totalPilotesAudio > 60)
+    erreurs.push(`trop d'éléments pilotés par l'audio : ${totalPilotesAudio} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
   if (totalDetourages > 4)
     erreurs.push(`trop de sujets détourés : ${totalDetourages} dans la scène, 4 au plus (plafond technique pour le téléphone)`);
   if (totalParticules > 600)
@@ -1093,6 +1223,9 @@ export const schemaContenuSceneLibre = z
     // Étape 26 : pistes de suivi de mouvement, réutilisables par
     // plusieurs éléments collés par leur champ suivi.
     pistesSuivi: z.array(schemaPisteSuivi).max(8).default([]),
+    // Étape 29 : pistes de niveaux sonores, réutilisables par plusieurs
+    // éléments pilotés par leur champ audioPilote.
+    pistesAudio: z.array(schemaPisteAudio).max(4).default([]),
   })
   .superRefine((contenu, ctx) => {
     for (const message of erreursSceneLibre(contenu.elements))
@@ -1145,6 +1278,45 @@ export const schemaContenuSceneLibre = z
           message: `piste ${piste.id} à analyser sans vidéo de fond : pose videoFond, l'analyse se lance dans l'éditeur`,
         });
     }
+    // Étape 29 : pistes audio. Ids uniques, piste prête avec des niveaux,
+    // piste à analyser avec une source à décoder dans l'éditeur, pilotages
+    // vers une piste existante.
+    const idsPistesAudio = new Set<string>();
+    for (const piste of contenu.pistesAudio) {
+      if (idsPistesAudio.has(piste.id))
+        ctx.addIssue({ code: "custom", path: ["pistesAudio"], message: `piste audio en double : ${piste.id}` });
+      idsPistesAudio.add(piste.id);
+      if (piste.etat === "prete" && piste.niveaux.length === 0)
+        ctx.addIssue({
+          code: "custom",
+          path: ["pistesAudio"],
+          message: `piste audio ${piste.id} dite prête sans niveau : donne niveaux, ou repasse en a-analyser avec sa source`,
+        });
+      if (piste.etat === "a-analyser" && !piste.src && !piste.calqueId && piste.source !== "video-fond")
+        ctx.addIssue({
+          code: "custom",
+          path: ["pistesAudio"],
+          message: `piste audio ${piste.id} à analyser sans source : donne calqueId ou src du son, ou source video-fond, l'analyse se lance dans l'éditeur`,
+        });
+      if (piste.etat === "a-analyser" && piste.source === "video-fond" && !contenu.videoFond)
+        ctx.addIssue({
+          code: "custom",
+          path: ["pistesAudio"],
+          message: `piste audio ${piste.id} à analyser sur la vidéo de fond, mais la scène n'a pas de vidéo de fond : pose videoFond ou choisis un calque son`,
+        });
+    }
+    const verifierPilotages = (niveau: ElementLibre[]) => {
+      for (const e of niveau) {
+        if (e.audioPilote && !idsPistesAudio.has(e.audioPilote.piste))
+          ctx.addIssue({
+            code: "custom",
+            path: ["elements"],
+            message: `${e.id} : piste audio introuvable : ${e.audioPilote.piste}`,
+          });
+        verifierPilotages(e.enfants);
+      }
+    };
+    verifierPilotages(contenu.elements);
     const verifierCollages = (niveau: ElementLibre[]) => {
       for (const e of niveau) {
         if (e.suivi && !idsPistes.has(e.suivi.piste))
