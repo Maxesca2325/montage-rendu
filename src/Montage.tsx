@@ -69,11 +69,21 @@ const SousTitre: React.FC<{ texte: string }> = ({ texte }) => {
           lineHeight: 1.15,
           color: "white",
           textTransform: "uppercase",
-          textShadow: "0 3px 12px rgba(0,0,0,0.65)",
           transform: `scale(${apparition})`,
         }}
       >
-        {texte}
+        {/* Cartouche sombre : le texte reste lisible sur les fonds clairs comme sur les photos. */}
+        <span
+          style={{
+            background: "rgba(0,0,0,0.6)",
+            padding: "0.12em 0.4em",
+            borderRadius: 10,
+            boxDecorationBreak: "clone",
+            WebkitBoxDecorationBreak: "clone",
+          }}
+        >
+          {texte}
+        </span>
       </div>
     </AbsoluteFill>
   );
