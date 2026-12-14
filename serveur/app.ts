@@ -13,6 +13,17 @@ import {
   verifierLienAsset,
 } from "./rendu";
 import {
+  ErreurVoixOff,
+  MESSAGE_CLE_MANQUANTE,
+  conserverAudio,
+  creerGeneration,
+  etatGeneration,
+  listerVoix,
+  soldeCredits,
+  voixOffConfiguree,
+} from "./voixoff";
+import { FOURNISSEURS_VOIX, type FournisseurVoix } from "../src/voixOff";
+import {
   ErreurStockage,
   appareilConnu,
   ecrireProjetEspace,
@@ -160,6 +171,75 @@ export function createHandler(publicUrl: string) {
         return;
       }
 
+      // Voix off AI33PRO / OpenSpeaker. La clé reste sur le serveur : ces
+      // routes sont la seule porte de l'éditeur vers le service.
+      if (url.pathname === "/api/voix-off/etat" && m === "GET") {
+        const configure = voixOffConfiguree();
+        send(res, 200, {
+          configure,
+          message: configure ? "" : MESSAGE_CLE_MANQUANTE,
+          fournisseurs: FOURNISSEURS_VOIX,
+        });
+        return;
+      }
+
+      if (url.pathname.startsWith("/api/voix-off/")) {
+        if (!voixOffConfiguree()) {
+          throw new HttpError(503, MESSAGE_CLE_MANQUANTE, "cle_manquante");
+        }
+        const cle = String(req.headers["x-montage-cle"] ?? "");
+        if (!(await appareilConnu(cle))) {
+          throw new HttpError(401, "Appareil non appairé.", "appareil_inconnu");
+        }
+        if (url.pathname === "/api/voix-off/voix" && m === "GET") {
+          const fournisseur = (url.searchParams.get("fournisseur") || "edge") as FournisseurVoix;
+          if (!FOURNISSEURS_VOIX.some((f) => f.id === fournisseur)) {
+            throw new HttpError(400, "Fournisseur de voix inconnu.");
+          }
+          const langueBrute = url.searchParams.get("langue") || "";
+          const resultat = await listerVoix({
+            fournisseur,
+            recherche: url.searchParams.get("recherche") || undefined,
+            langue: langueBrute === "fr" || langueBrute === "ht" ? langueBrute : undefined,
+            page: Number(url.searchParams.get("page") || 1),
+          });
+          send(res, 200, resultat);
+          return;
+        }
+        if (url.pathname === "/api/voix-off/credits" && m === "GET") {
+          send(res, 200, { credits: await soldeCredits() });
+          return;
+        }
+        if (url.pathname === "/api/voix-off/generer" && m === "POST") {
+          const body = await readJson(req);
+          const resultat = await creerGeneration({
+            texte: String(body.texte ?? ""),
+            voixId: String(body.voixId ?? ""),
+            vitesse: Number(body.vitesse ?? 1),
+          });
+          send(res, 200, resultat);
+          return;
+        }
+        if (url.pathname === "/api/voix-off/tache" && m === "GET") {
+          const tacheId = url.searchParams.get("tache") || "";
+          if (!tacheId) throw new HttpError(400, "Numéro de tâche manquant.");
+          const etat = await etatGeneration(tacheId);
+          if (etat.etat !== "termine") {
+            send(res, 200, etat);
+            return;
+          }
+          const audio = await conserverAudio(etat.audioUrl);
+          send(res, 200, {
+            etat: "termine",
+            url: audio.url,
+            duree: audio.duree || etat.duree,
+            conserve: audio.conserve,
+            note: audio.note,
+          });
+          return;
+        }
+      }
+
       const matchProjet = /^\/api\/projets\/([a-zA-Z0-9_-]{1,80})$/.exec(url.pathname);
       if (matchProjet) {
         const cle = String(req.headers["x-montage-cle"] ?? "");
@@ -189,6 +269,10 @@ export function createHandler(publicUrl: string) {
         return;
       }
       if (e instanceof ErreurRendu) {
+        send(res, e.status, { erreur: e.code, message: e.message });
+        return;
+      }
+      if (e instanceof ErreurVoixOff) {
         send(res, e.status, { erreur: e.code, message: e.message });
         return;
       }

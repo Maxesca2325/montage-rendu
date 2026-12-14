@@ -31,6 +31,7 @@ import { CoupesAuto } from "./CoupesAuto";
 import { ChangementFormat, Clips } from "./Clips";
 import { ExportDirect } from "./ExportDirect";
 import { BanqueSons } from "./BanqueSons";
+import { VoixOff, type VoixOffGeneree } from "./VoixOff";
 import type { SonBanque } from "../../src/banqueSons";
 import { chargerProjetDistant, sauverProjetDistant } from "./exportRendu";
 import "./effets.css";
@@ -399,6 +400,31 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
     dire(`Son ajouté à ${horloge(calque.debut)} : ${son.titre}`);
   };
 
+  /** Ajoute une voix off générée à la tête de lecture, avec son texte et sa voix. */
+  const ajouterVoixOff = (generee: VoixOffGeneree) => {
+    const calque: Calque = {
+      id: id(),
+      type: "son",
+      debut: arrondi(temps),
+      duree: generee.duree > 0 ? Math.max(0.1, Math.round(generee.duree * 10) / 10) : 5,
+      src: generee.url,
+      debutSource: 0,
+      volume: generee.volume,
+      fondu: generee.fondu,
+      nom: `Voix off : ${generee.nomVoix}`.slice(0, 200),
+      origine: "voix-off",
+      voix: generee.voixId.slice(0, 200),
+      texteVoix: generee.texte.slice(0, 20000),
+    };
+    changer((p) => {
+      p.calques.push(calque);
+      return p;
+    });
+    setChoix({ type: "calque", id: calque.id });
+    setFeuille(null);
+    dire(`Voix off ajoutée à ${horloge(calque.debut)}`);
+  };
+
   const couper = () => {
     if (planChoisi) {
       const debuts = debutsPlans(projet.plans);
@@ -720,6 +746,8 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
           ) : null}
           {feuille === "son" ? (
             <>
+              <VoixOff ajouter={ajouterVoixOff} />
+              <label>Banque de sons gratuite</label>
               <BanqueSons ajouter={ajouterSonBanque} />
               <label>Ton propre son ou ta musique</label>
               <AjoutLien
@@ -1502,6 +1530,12 @@ const ReglagesCalque: React.FC<{ calque: Calque; memoriser: () => void; modifier
               </>
             ) : null}
           </p>
+        ) : null}
+        {calque.texteVoix ? (
+          <>
+            <label>Texte de la voix off</label>
+            <p className="discret">{calque.texteVoix}</p>
+          </>
         ) : null}
         <label>Lien du son</label>
         <input value={calque.src} onFocus={memoriser} onChange={(e) => modifier((c) => void (c.type === "son" && (c.src = e.target.value)))} />

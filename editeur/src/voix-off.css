@@ -1,0 +1,21 @@
+/* Voix off AI33PRO / OpenSpeaker : choix de la voix, texte, génération. iPhone d'abord. */
+.voix-off { display: grid; gap: 4px; margin-bottom: 8px; }
+.voix-off textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.voix-off-choix { display: grid; gap: 8px; margin-top: 6px; }
+.voix-off-choix select { min-height: 48px; width: 100%; }
+.voix-off-langues { margin-top: 0; }
+.voix-off-liste { max-height: 300px; overflow-y: auto; }
+.voix-off-nom {
+  flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left;
+  background: transparent; border: 0; padding: 4px 0; min-height: 44px;
+}
+.voix-off-nom strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.banque-son.voix-choisie { border-color: var(--accent); }
+.voix-off-coche { flex: none; font-size: 12px; font-weight: 700; color: var(--accent); }
+.voix-off-generer { min-height: 52px; width: 100%; margin-top: 10px; font-weight: 700; }
+.voix-off-resultat { display: grid; gap: 8px; margin-top: 10px; }
+.voix-off-actions { display: flex; gap: 8px; }
+.voix-off-actions button {
+  flex: 1; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.voix-off-ajouter { font-weight: 700; }

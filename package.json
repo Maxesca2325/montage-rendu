@@ -15,7 +15,8 @@
     "test:clips": "node scripts/test-clips.mjs",
     "test:effets": "node scripts/test-effets-avances.mjs",
     "test:3d": "node scripts/test-3d.mjs",
-    "test:sons": "node scripts/test-banque-sons.mjs"
+    "test:sons": "node scripts/test-banque-sons.mjs",
+    "test:voix-off": "node scripts/test-voix-off.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

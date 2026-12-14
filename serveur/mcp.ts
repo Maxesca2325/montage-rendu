@@ -22,6 +22,15 @@ import { alignerCoupes } from "../src/analyseSon";
 import { changerFormatProjet, planVideoChoisi, projetClip } from "../src/clips";
 import { NICHES, controlerStyle, trouverStyle } from "../src/styles";
 import { CATEGORIES_SONS, chercherSons } from "../src/banqueSons";
+import { FOURNISSEURS_VOIX, coutEstimeCredits, type FournisseurVoix } from "../src/voixOff";
+import {
+  ErreurVoixOff,
+  conserverAudio,
+  creerGeneration,
+  etatGeneration,
+  listerVoix,
+  soldeCredits,
+} from "./voixoff";
 import {
   ecrireProjetEspace,
   lienSigneLecture,
@@ -47,7 +56,7 @@ async function guard<T>(fn: () => Promise<T>) {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ErreurStockage || e instanceof ErreurRendu) return fail(e.message);
+    if (e instanceof ErreurStockage || e instanceof ErreurRendu || e instanceof ErreurVoixOff) return fail(e.message);
     if (e instanceof z.ZodError) {
       return fail(e.issues.map((i) => `${i.path.join(".") || "entree"} : ${i.message}`).join(" ; "));
     }
@@ -947,6 +956,141 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
           volume: calque.volume,
           titre: titre ?? null,
           licence: licence ?? null,
+          dureeTotale: dureeTotale(apres.projet),
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "list_voices",
+    {
+      title: "Lister les voix off AI33PRO / OpenSpeaker",
+      description:
+        "Liste les voix du compte AI33PRO de Maxime, devenu OpenSpeaker, pour la voix off. fournisseur : edge (bas coût, 0,56 crédit par caractère, par défaut), elevenlabs, minimax, fishaudio, vbee (haute qualité, 1,12 crédit par caractère) ou clone (ses voix clonées). langue : fr pour le français, ht pour le créole haïtien, quand le fournisseur en propose. recherche : mots libres, par exemple un nom de voix. Chaque voix donne son identifiant exact à passer à add_voiceover, son nom, sa langue et un aperçu quand le service en donne un. La clé vit dans la variable AI33PRO_API_KEY de Vercel ; sans elle, cet outil dit quoi ajouter, sans jamais demander la clé dans le chat.",
+      inputSchema: {
+        fournisseur: z
+          .enum(FOURNISSEURS_VOIX.map((f) => f.id) as [string, ...string[]])
+          .optional()
+          .describe("edge par défaut (bas coût), elevenlabs, minimax, fishaudio, vbee ou clone."),
+        langue: z.enum(["fr", "ht"]).optional().describe("fr : français, ht : créole haïtien."),
+        recherche: z.string().max(120).optional(),
+        page: z.number().int().min(1).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ fournisseur, langue, recherche, page }) =>
+      guard(async () => {
+        const resultat = await listerVoix({
+          fournisseur: (fournisseur ?? "edge") as FournisseurVoix,
+          langue,
+          recherche,
+          page,
+        });
+        return json({
+          ok: true,
+          fournisseur: fournisseur ?? "edge",
+          langue: langue ?? null,
+          voix: resultat.voix,
+          suite:
+            resultat.voix.length > 0
+              ? "Génère et pose la voix off avec add_voiceover : projetId, texte, voixId exact d'une voix ci-dessus, debut en secondes. Annonce le coût estimé à Maxime avant, chaque génération dépense ses crédits OpenSpeaker."
+              : "Aucune voix trouvée pour ces critères chez ce fournisseur. Essaie un autre fournisseur ou sans langue.",
+        });
+      }),
+  );
+
+  server.registerTool(
+    "add_voiceover",
+    {
+      title: "Générer une voix off et la poser dans le projet",
+      description:
+        "Génère une voix off avec le compte AI33PRO / OpenSpeaker de Maxime et la pose comme calque son au moment debut (en secondes). voixId : identifiant exact donné par list_voices. vitesse : 0,5 à 1,5, 1 par défaut. volume : 0 à 2, 1 par défaut. fondu : fondu au début et à la fin, en secondes. Coût : voix Edge 0,56 crédit par caractère, haute qualité 1,12 crédit par caractère (tarif officiel OpenSpeaker) ; annonce le coût estimé à Maxime avant de générer, et au-delà de 10 000 crédits estimés, demande son oui puis rappelle avec confirmerCout à true. La génération est asynchrone : si elle n'est pas finie au bout de l'attente, l'outil renvoie tacheId et etat en_cours ; rappelle alors add_voiceover avec les mêmes réglages et tacheId pour poser le son quand il est prêt, sans régénérer ni repayer. L'audio est copié dans le stockage de l'outil quand c'est possible, et il part dans l'export MP4. Lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans Vercel, générer demande AI33PRO_API_KEY dans Vercel ; sans elles, l'outil dit quoi ajouter.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        texte: z.string().min(1).max(20000).describe("Le texte à dire, en français ou en créole selon la voix choisie."),
+        voixId: z.string().min(1).describe("Identifiant exact de la voix, donné par list_voices."),
+        debut: z.number().min(0).describe("Moment du début dans le projet, en secondes."),
+        vitesse: z.number().min(0.5).max(1.5).optional(),
+        volume: z.number().min(0).max(2).optional(),
+        fondu: z.number().min(0).max(10).optional(),
+        nomVoix: z.string().max(200).optional().describe("Nom lisible de la voix, gardé dans le projet."),
+        confirmerCout: z.boolean().optional().describe("true seulement après le oui de Maxime si le coût estimé dépasse 10 000 crédits."),
+        tacheId: z.string().optional().describe("Numéro de tâche renvoyé quand la génération était encore en cours : reprend sans régénérer."),
+      },
+    },
+    async ({ projetId, texte, voixId, debut, vitesse, volume, fondu, nomVoix, confirmerCout, tacheId }) =>
+      guard(async () => {
+        const coutEstime = coutEstimeCredits(texte, voixId);
+        if (!tacheId && coutEstime > 10000 && !confirmerCout) {
+          return json({
+            ok: false,
+            confirmationRequise: true,
+            coutEstimeCredits: coutEstime,
+            caracteres: texte.length,
+            message:
+              "Coût estimé au-delà de 10 000 crédits OpenSpeaker. Annonce ce coût à Maxime, demande son oui, puis rappelle add_voiceover avec confirmerCout à true. Rien n'a été généré ni dépensé.",
+          });
+        }
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+
+        let numeroTache = tacheId ?? "";
+        if (!numeroTache) {
+          const creation = await creerGeneration({ texte, voixId, vitesse });
+          numeroTache = creation.tacheId;
+        }
+        // Attente courte dans la limite du serveur, puis reprise par tacheId.
+        let etat = await etatGeneration(numeroTache);
+        const debutAttente = Date.now();
+        while (etat.etat === "en_cours" && Date.now() - debutAttente < 40000) {
+          await new Promise((r) => setTimeout(r, 3000));
+          etat = await etatGeneration(numeroTache);
+        }
+        if (etat.etat === "erreur") return fail(etat.message);
+        if (etat.etat !== "termine") {
+          return json({
+            ok: true,
+            etat: "en_cours",
+            tacheId: numeroTache,
+            coutEstimeCredits: coutEstime,
+            message:
+              "Génération en cours chez OpenSpeaker. Rappelle add_voiceover avec les mêmes réglages et ce tacheId dans quelques secondes pour poser le son, sans régénérer.",
+          });
+        }
+        const audio = await conserverAudio(etat.audioUrl);
+        const duree = audio.duree || etat.duree;
+        const calque: Calque = {
+          id: `voix-${randomUUID().slice(0, 6)}`,
+          type: "son",
+          debut,
+          duree: duree > 0 ? Math.max(0.1, Math.round(duree * 10) / 10) : 5,
+          src: audio.url,
+          debutSource: 0,
+          volume: volume ?? 1,
+          fondu: fondu ?? 0,
+          nom: nomVoix ? `Voix off : ${nomVoix}`.slice(0, 200) : "Voix off AI33PRO",
+          origine: "voix-off",
+          voix: voixId.slice(0, 200),
+          texteVoix: texte.slice(0, 20000),
+        };
+        v.projet.calques.push(calque);
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après ajout : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        return json({
+          ok: true,
+          etat: "termine",
+          calqueId: calque.id,
+          debut,
+          duree: calque.duree,
+          dureeMesuree: duree > 0,
+          volume: calque.volume,
+          coutEstimeCredits: coutEstime,
+          audioConserve: audio.conserve,
+          note: audio.note,
           dureeTotale: dureeTotale(apres.projet),
           editorUrl: lienEditeur(projetId),
         });

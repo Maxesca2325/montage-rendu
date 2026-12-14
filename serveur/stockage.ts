@@ -86,6 +86,20 @@ export async function ecrireJson(chemin: string, valeur: unknown): Promise<void>
   }
 }
 
+/** Ecrit un fichier binaire dans le bucket, par exemple une voix off générée. */
+export async function ecrireOctets(chemin: string, octets: Buffer, type: string): Promise<void> {
+  const r = await sbFetch(`/storage/v1/object/${BUCKET}/${chemin}`, {
+    method: "POST",
+    headers: { "content-type": type, "x-upsert": "true" },
+    body: new Uint8Array(octets),
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!r.ok) {
+    const t = await r.text().catch(() => "");
+    throw new ErreurStockage(502, `Impossible d'enregistrer le fichier (${r.status}) : ${t}`);
+  }
+}
+
 export async function supprimerObjet(chemin: string): Promise<void> {
   await sbFetch(`/storage/v1/object/${BUCKET}`, {
     method: "DELETE",

@@ -241,6 +241,12 @@ const calqueSon = z.object({
   auteur: z.string().max(200).optional(),
   licence: z.string().max(60).optional(),
   pageSource: lien.optional(),
+  // Voix off AI33PRO / OpenSpeaker (src/voixOff.ts) : le texte dit et la voix
+  // utilisée, gardés avec le projet pour refaire ou corriger la voix off.
+  // La cle API n'est jamais dans le projet.
+  origine: z.enum(["banque", "voix-off"]).optional(),
+  voix: z.string().max(200).optional(),
+  texteVoix: z.string().max(20000).optional(),
 });
 export type CalqueSon = z.infer<typeof calqueSon>;
 
