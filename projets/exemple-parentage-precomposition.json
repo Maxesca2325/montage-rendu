@@ -1,0 +1,246 @@
+{
+    "calques": [],
+    "couleurs": {
+        "accent": "#1f3fe0",
+        "clair": "#efeeea",
+        "sombre": "#0b0d12"
+    },
+    "format": "9:16",
+    "pack": "decryptage",
+    "plans": [
+        {
+            "contenu": {
+                "elements": [
+                    {
+                        "couleur": "#efeeea",
+                        "id": "titre",
+                        "largeur": 86,
+                        "tailleTexte": 58,
+                        "texte": "Un bloc bouge, tout suit",
+                        "texteDebut": 0.2,
+                        "texteMode": "mot",
+                        "textePas": 0.16,
+                        "type": "texte",
+                        "x": 50,
+                        "y": 12
+                    },
+                    {
+                        "enfants": [
+                            {
+                                "couleur": "#1f3fe0",
+                                "hauteur": 24,
+                                "id": "carte-fond",
+                                "largeur": 76,
+                                "ordre": 0,
+                                "rayon": 36,
+                                "type": "rectangle",
+                                "x": 0,
+                                "y": 0
+                            },
+                            {
+                                "couleur": "#efeeea",
+                                "id": "carte-texte",
+                                "largeur": 66,
+                                "ordre": 1,
+                                "tailleTexte": 64,
+                                "texte": "Pr\u00e9composition",
+                                "type": "texte",
+                                "x": 0,
+                                "y": -5
+                            },
+                            {
+                                "compteur": {
+                                    "a": 100,
+                                    "courbe": "sortie",
+                                    "de": 0,
+                                    "debut": 0.8,
+                                    "duree": 2,
+                                    "suffixe": " %"
+                                },
+                                "couleur": "#e0a31f",
+                                "id": "carte-compteur",
+                                "largeur": 60,
+                                "ordre": 1,
+                                "tailleTexte": 72,
+                                "type": "compteur",
+                                "x": 0,
+                                "y": 5
+                            },
+                            {
+                                "enfants": [
+                                    {
+                                        "couleur": "#e0a31f",
+                                        "hauteur": 8.5,
+                                        "id": "badge-rond",
+                                        "largeur": 15,
+                                        "ordre": 0,
+                                        "type": "cercle",
+                                        "x": 0,
+                                        "y": 0
+                                    },
+                                    {
+                                        "couleur": "#0b0d12",
+                                        "id": "badge-texte",
+                                        "largeur": 14,
+                                        "ordre": 1,
+                                        "tailleTexte": 52,
+                                        "texte": "20",
+                                        "type": "texte",
+                                        "x": 0,
+                                        "y": 0
+                                    }
+                                ],
+                                "id": "badge",
+                                "imagesCles": [
+                                    {
+                                        "courbe": "entree",
+                                        "echelle": 0,
+                                        "t": 0.8
+                                    },
+                                    {
+                                        "echelle": 1,
+                                        "t": 1.5
+                                    },
+                                    {
+                                        "courbe": "lineaire",
+                                        "rotation": 360,
+                                        "t": 4.6
+                                    }
+                                ],
+                                "ordre": 2,
+                                "texte": "Badge imbriqu\u00e9",
+                                "type": "groupe",
+                                "x": 30,
+                                "y": -11
+                            }
+                        ],
+                        "id": "carte",
+                        "imagesCles": [
+                            {
+                                "courbe": "entree",
+                                "echelle": 0.8,
+                                "opacite": 0,
+                                "t": 0,
+                                "y": 10
+                            },
+                            {
+                                "echelle": 1,
+                                "opacite": 1,
+                                "t": 1,
+                                "y": 0
+                            },
+                            {
+                                "courbe": "standard",
+                                "rotation": 0,
+                                "t": 3.4,
+                                "x": 0
+                            },
+                            {
+                                "rotation": -4,
+                                "t": 4.6,
+                                "x": -6
+                            }
+                        ],
+                        "ordre": 1,
+                        "texte": "Carte pr\u00e9compos\u00e9e",
+                        "type": "groupe",
+                        "x": 50,
+                        "y": 38
+                    },
+                    {
+                        "couleur": "#e0a31f",
+                        "hauteur": 7.3,
+                        "id": "astre",
+                        "imagesCles": [
+                            {
+                                "courbe": "standard",
+                                "t": 0.6,
+                                "x": 0,
+                                "y": 0
+                            },
+                            {
+                                "t": 3,
+                                "x": 48,
+                                "y": -8
+                            },
+                            {
+                                "t": 4.6,
+                                "x": 48,
+                                "y": 4
+                            }
+                        ],
+                        "largeur": 13,
+                        "ordre": 1,
+                        "type": "cercle",
+                        "x": 26,
+                        "y": 74
+                    },
+                    {
+                        "couleur": "#efeeea",
+                        "id": "etiquette",
+                        "largeur": 44,
+                        "ordre": 2,
+                        "parent": "astre",
+                        "tailleTexte": 40,
+                        "texte": "Je suis mon parent",
+                        "type": "texte",
+                        "x": 0,
+                        "y": -8
+                    },
+                    {
+                        "couleur": "#efeeea",
+                        "hauteur": 2.8,
+                        "id": "satellite",
+                        "imagesCles": [
+                            {
+                                "courbe": "standard",
+                                "t": 0.6,
+                                "x": 0,
+                                "y": 0
+                            },
+                            {
+                                "t": 3,
+                                "x": 0,
+                                "y": 7
+                            },
+                            {
+                                "t": 4.6,
+                                "x": -22,
+                                "y": 0
+                            }
+                        ],
+                        "largeur": 5,
+                        "ordre": 2,
+                        "parent": "astre",
+                        "type": "cercle",
+                        "x": 11,
+                        "y": 0
+                    },
+                    {
+                        "couleur": "#efeeea",
+                        "dessin": {
+                            "courbe": "entree",
+                            "debut": 1,
+                            "duree": 1
+                        },
+                        "epaisseur": 7,
+                        "id": "fleche-suivi",
+                        "ordre": 0,
+                        "parent": "astre",
+                        "type": "fleche",
+                        "x": -14,
+                        "x2": -3,
+                        "y": 6,
+                        "y2": 2
+                    }
+                ],
+                "fond": "sombre",
+                "type": "scene-libre"
+            },
+            "duree": 5,
+            "id": "libre-parentage"
+        }
+    ],
+    "titre": "Exemple parentage et pr\u00e9composition",
+    "version": 1
+}

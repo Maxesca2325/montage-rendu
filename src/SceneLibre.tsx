@@ -1,35 +1,37 @@
 import React from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
-import { FPS, type ContenuSceneLibre, type Couleurs, type ElementLibre } from "./projet";
+import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
 import { TEXTE } from "./animations";
-import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "./sceneLibreLogique";
+import { aplatirElements, clipRevelation, longueurTrace, progression, texteCompteur, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
 // sont en % du cadre, les tailles de texte et de trait en px sur 1080 de large.
 
-const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t }) => {
+// Étape 20 : l'élément arrive aplati, position finale dans le cadre,
+// parentage et groupes déjà calculés par aplatirElements.
+const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) => {
+  const { element } = plat;
   const { width, height } = useVideoConfig();
   const k = width / 1080;
-  const v = valeursElement(element.imagesCles, t);
-  const cx = ((element.x + v.x) / 100) * width;
-  const cy = ((element.y + v.y) / 100) * height;
+  const cx = (plat.x / 100) * width;
+  const cy = (plat.y / 100) * height;
   const commun: React.CSSProperties = {
     position: "absolute",
-    opacity: v.opacite,
-    transform: `translate(-50%, -50%) scale(${v.echelle}) rotate(${v.rotation}deg)`,
+    opacity: plat.opacite,
+    transform: `translate(-50%, -50%) scale(${plat.echelle}) rotate(${plat.rotation}deg)`,
   };
 
   if (element.type === "trace") {
-    const pts = element.points.map((pt) => ({ x: ((pt.x + v.x) / 100) * width, y: ((pt.y + v.y) / 100) * height }));
+    const pts = plat.points.map((pt) => ({ x: (pt.x / 100) * width, y: (pt.y / 100) * height }));
     if (pts.length < 2) return null;
     const longueur = longueurTrace(pts);
     const p = progression(t, element.dessin);
     return (
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, opacity: v.opacite }}>
+        style={{ position: "absolute", inset: 0, opacity: plat.opacite }}>
         <polyline points={pts.map((pt) => `${pt.x},${pt.y}`).join(" ")} fill="none"
-          stroke={element.couleur} strokeWidth={element.epaisseur * k}
+          stroke={element.couleur} strokeWidth={element.epaisseur * k * plat.echelle}
           strokeLinecap="round" strokeLinejoin="round"
           strokeDasharray={longueur} strokeDashoffset={longueur * (1 - p)} />
       </svg>
@@ -37,13 +39,12 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
   }
 
   if (element.type === "ligne" || element.type === "fleche") {
-    const { x2, y2 } = arriveeTrait(element);
     const ax = cx;
     const ay = cy;
-    const bx = ((x2 + v.x) / 100) * width;
-    const by = ((y2 + v.y) / 100) * height;
+    const bx = (plat.x2 / 100) * width;
+    const by = (plat.y2 / 100) * height;
     const angle = Math.atan2(by - ay, bx - ax);
-    const pointe = 26 * k * Math.max(0.6, element.epaisseur / 8);
+    const pointe = 26 * k * plat.echelle * Math.max(0.6, element.epaisseur / 8);
     const p1x = bx - pointe * Math.cos(angle - Math.PI / 7);
     const p1y = by - pointe * Math.sin(angle - Math.PI / 7);
     const p2x = bx - pointe * Math.cos(angle + Math.PI / 7);
@@ -55,9 +56,9 @@ const ElementVue: React.FC<{ element: ElementLibre; t: number }> = ({ element, t
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, opacity: v.opacite }}
+        style={{ position: "absolute", inset: 0, opacity: plat.opacite }}
       >
-        <line x1={ax} y1={ay} x2={bx} y2={by} stroke={element.couleur} strokeWidth={element.epaisseur * k} strokeLinecap="round"
+        <line x1={ax} y1={ay} x2={bx} y2={by} stroke={element.couleur} strokeWidth={element.epaisseur * k * plat.echelle} strokeLinecap="round"
           strokeDasharray={longueur} strokeDashoffset={longueur * (1 - p)} />
         {element.type === "fleche" && p > 0.98 ? (
           <polygon points={`${bx},${by} ${p1x},${p1y} ${p2x},${p2y}`} fill={element.couleur} />
@@ -128,10 +129,11 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
 }) => {
   const frame = useCurrentFrame();
   const t = frame / FPS;
+  const { width, height } = useVideoConfig();
   return (
     <AbsoluteFill style={{ backgroundColor: couleurs[contenu.fond], overflow: "hidden" }}>
-      {elementsTries(contenu.elements).map((element) => (
-        <ElementVue key={element.id} element={element} t={t} />
+      {aplatirElements(contenu.elements, t, width / height).map((plat) => (
+        <ElementVue key={plat.element.id} plat={plat} t={t} />
       ))}
     </AbsoluteFill>
   );

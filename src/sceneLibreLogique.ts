@@ -125,3 +125,157 @@ export const clipRevelation = (direction: "gauche" | "droite" | "haut" | "bas", 
     case "bas": return `inset(${cache}% 0 0 0)`;
   }
 };
+
+// Étape 20 : parentage et précompositions. On aplatit la scène en éléments
+// dessinables avec leur position finale dans le cadre, pour que le rendu
+// Remotion et l'aperçu serveur dessinent exactement la même chose.
+//
+// Règles de position, en % du cadre :
+// - élément libre : x et y sont son centre dans le cadre.
+// - élément avec parent, ou enfant d'un groupe : x et y sont un décalage
+//   depuis le centre du parent ou du groupe (0 et 0 : posé dessus). Pour une
+//   ligne, une flèche ou un tracé, x2, y2 et les points sont aussi des
+//   décalages depuis ce centre.
+// - le mouvement du parent ou du groupe s'ajoute : déplacement, rotation
+//   autour de son centre, échelle et opacité multipliées. Un enfant qui
+//   tourne avec son parent décrit donc un cercle autour de lui.
+// Le rapport largeur sur hauteur du cadre sert à tourner juste : un % de
+// largeur et un % de hauteur ne font pas la même longueur à l'écran.
+
+export type ElementAplati = {
+  element: ElementLibre;
+  // Centre final dans le cadre, en %.
+  x: number;
+  y: number;
+  // Arrivée finale d'une ligne ou d'une flèche, en %.
+  x2: number;
+  y2: number;
+  // Points finaux d'un tracé, en %.
+  points: { x: number; y: number }[];
+  echelle: number;
+  rotation: number;
+  opacite: number;
+};
+
+type Transforme = { x: number; y: number; echelle: number; rotation: number; opacite: number };
+
+// Tourne et met à l'échelle un décalage en %, puis le pose sur un centre.
+const poser = (
+  centre: { x: number; y: number },
+  decalage: { x: number; y: number },
+  rotation: number,
+  echelle: number,
+  rapport: number,
+) => {
+  const rad = (rotation * Math.PI) / 180;
+  const ux = decalage.x * rapport * echelle;
+  const uy = decalage.y * echelle;
+  return {
+    x: centre.x + (ux * Math.cos(rad) - uy * Math.sin(rad)) / rapport,
+    y: centre.y + ux * Math.sin(rad) + uy * Math.cos(rad),
+  };
+};
+
+export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9 / 16): ElementAplati[] => {
+  const sortie: { plat: ElementAplati; chemin: number[]; rang: number }[] = [];
+  let rang = 0;
+
+  const visiterNiveau = (niveau: ElementLibre[], ancetre: Transforme | null, chemin: number[]) => {
+    const parId = new Map(niveau.map((e) => [e.id, e]));
+    const memo = new Map<string, Transforme>();
+
+    // Position finale d'un élément du niveau, en suivant son parent.
+    // Le schéma refuse les cycles, le garde-fou évite de boucler quand même.
+    const transformeDe = (e: ElementLibre, vus: Set<string>): Transforme => {
+      const deja = memo.get(e.id);
+      if (deja) return deja;
+      const v = valeursElement(e.imagesCles, t);
+      let tr: Transforme;
+      const parent = e.parent && !vus.has(e.parent) ? parId.get(e.parent) : undefined;
+      if (parent) {
+        const tp = transformeDe(parent, new Set([...vus, e.id]));
+        const centre = poser(tp, { x: e.x + v.x, y: e.y + v.y }, tp.rotation, tp.echelle, rapport);
+        tr = {
+          ...centre,
+          echelle: tp.echelle * v.echelle,
+          rotation: tp.rotation + v.rotation,
+          opacite: tp.opacite * v.opacite,
+        };
+      } else if (ancetre) {
+        const centre = poser(ancetre, { x: e.x + v.x, y: e.y + v.y }, ancetre.rotation, ancetre.echelle, rapport);
+        tr = {
+          ...centre,
+          echelle: ancetre.echelle * v.echelle,
+          rotation: ancetre.rotation + v.rotation,
+          opacite: ancetre.opacite * v.opacite,
+        };
+      } else {
+        tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite };
+      }
+      memo.set(e.id, tr);
+      return tr;
+    };
+
+    for (const e of niveau) {
+      const tr = transformeDe(e, new Set());
+      const monChemin = [...chemin, e.ordre];
+      if (e.type === "groupe") {
+        // Le groupe ne se dessine pas : ses enfants se dessinent à sa place,
+        // empilés à l'endroit du groupe, dans leur propre ordre.
+        visiterNiveau(e.enfants, tr, monChemin);
+        continue;
+      }
+      const v = valeursElement(e.imagesCles, t);
+      // Arrivée et points : décalages depuis le centre du parent ou du
+      // groupe quand il y en a un, positions du cadre sinon. La rotation et
+      // l'échelle finales tournent autour du départ de l'élément.
+      const parent = e.parent ? parId.get(e.parent) : undefined;
+      const base = parent ? transformeDe(parent, new Set()) : ancetre;
+      const pointFinal = (px: number, py: number) => {
+        if (!base) {
+          const rel = { x: px + v.x - tr.x, y: py + v.y - tr.y };
+          return poser(tr, rel, tr.rotation, tr.echelle, rapport);
+        }
+        const depart = { x: e.x + v.x, y: e.y + v.y };
+        const rel = { x: px + v.x - depart.x, y: py + v.y - depart.y };
+        const tourne = poser({ x: 0, y: 0 }, rel, v.rotation, v.echelle, rapport);
+        return poser(base, { x: depart.x + tourne.x, y: depart.y + tourne.y }, base.rotation, base.echelle, rapport);
+      };
+      const arrivee = arriveeTrait(e);
+      const fin = pointFinal(arrivee.x2, arrivee.y2);
+      sortie.push({
+        plat: {
+          element: e,
+          x: tr.x,
+          y: tr.y,
+          x2: fin.x,
+          y2: fin.y,
+          points: e.points.map((pt) => pointFinal(pt.x, pt.y)),
+          echelle: tr.echelle,
+          rotation: tr.rotation,
+          opacite: tr.opacite,
+        },
+        chemin: monChemin,
+        rang: rang++,
+      });
+    }
+  };
+
+  visiterNiveau(elements, null, []);
+  // Empilement : ordre du niveau le plus haut d'abord, puis ordre dans le
+  // groupe, puis ordre d'écriture. Un élément parenté garde son propre ordre.
+  return sortie
+    .sort((a, b) => {
+      const n = Math.max(a.chemin.length, b.chemin.length);
+      for (let i = 0; i < n; i++) {
+        const d = (a.chemin[i] ?? 0) - (b.chemin[i] ?? 0);
+        if (d) return d;
+      }
+      return a.rang - b.rang;
+    })
+    .map(({ plat }) => plat);
+};
+
+/** Nombre total d'éléments, enfants des groupes compris. */
+export const compterElements = (elements: ElementLibre[]): number =>
+  elements.reduce((total, e) => total + 1 + compterElements(e.enfants ?? []), 0);

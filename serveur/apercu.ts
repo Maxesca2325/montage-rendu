@@ -6,7 +6,7 @@ import type { ImageCle, Plan, Projet } from "../src/projet";
 import { COURBES } from "../src/regles";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
-import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibreLogique";
+import { aplatirElements, clipRevelation, longueurTrace, progression, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -201,31 +201,32 @@ export async function rendreApercuPng(
   // demandé, pour que l'IA regarde son animation et la corrige.
   const sceneSvg = planActif?.contenu.type === "scene-libre" ? (() => {
     const k = w / 1080;
-    return elementsTries(planActif.contenu.elements).map((e) => {
-      const v = valeursElement(e.imagesCles, tDansPlan);
-      const cxE = ((e.x + v.x) / 100) * w;
-      const cyE = ((e.y + v.y) / 100) * h;
-      const op = v.opacite.toFixed(2);
-      const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${v.rotation}) scale(${v.echelle})`;
+    // Étape 20 : même aplatissement que le rendu Remotion, parentage et
+    // groupes compris, pour que l'aperçu montre la vraie image.
+    return aplatirElements(planActif.contenu.elements, tDansPlan, w / h).map((plat) => {
+      const e = plat.element;
+      const cxE = (plat.x / 100) * w;
+      const cyE = (plat.y / 100) * h;
+      const op = plat.opacite.toFixed(2);
+      const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${plat.rotation}) scale(${plat.echelle})`;
       const clip = e.revelation ? ` clip-path="inset(0)" data-clip="${esc(clipRevelation(e.revelation.direction, progression(tDansPlan, e.revelation)))}"` : "";
       if (e.type === "trace") {
-        const pts = e.points.map((pt) => ({ x: ((pt.x + v.x) / 100) * w, y: ((pt.y + v.y) / 100) * h }));
+        const pts = plat.points.map((pt) => ({ x: (pt.x / 100) * w, y: (pt.y / 100) * h }));
         if (pts.length < 2) return "";
         const L = longueurTrace(pts);
         const pr = progression(tDansPlan, e.dessin);
-        return `<polyline points="${pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}" opacity="${op}"/>`;
+        return `<polyline points="${pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k * plat.echelle).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}" opacity="${op}"/>`;
       }
       if (e.type === "ligne" || e.type === "fleche") {
-        const { x2, y2 } = arriveeTrait(e);
-        const bx = ((x2 + v.x) / 100) * w;
-        const by = ((y2 + v.y) / 100) * h;
+        const bx = (plat.x2 / 100) * w;
+        const by = (plat.y2 / 100) * h;
         const L = Math.hypot(bx - cxE, by - cyE);
         const pr = progression(tDansPlan, e.dessin);
         const angle = Math.atan2(by - cyE, bx - cxE);
-        const pointe = 26 * k * Math.max(0.6, e.epaisseur / 8);
+        const pointe = 26 * k * plat.echelle * Math.max(0.6, e.epaisseur / 8);
         const p1 = `${(bx - pointe * Math.cos(angle - Math.PI / 7)).toFixed(1)},${(by - pointe * Math.sin(angle - Math.PI / 7)).toFixed(1)}`;
         const p2 = `${(bx - pointe * Math.cos(angle + Math.PI / 7)).toFixed(1)},${(by - pointe * Math.sin(angle + Math.PI / 7)).toFixed(1)}`;
-        return `<g opacity="${op}"><line x1="${cxE.toFixed(1)}" y1="${cyE.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k).toFixed(1)}" stroke-linecap="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}"/>${e.type === "fleche" && pr > 0.98 ? `<polygon points="${bx.toFixed(1)},${by.toFixed(1)} ${p1} ${p2}" fill="${esc(e.couleur)}"/>` : ""}</g>`;
+        return `<g opacity="${op}"><line x1="${cxE.toFixed(1)}" y1="${cyE.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k * plat.echelle).toFixed(1)}" stroke-linecap="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}"/>${e.type === "fleche" && pr > 0.98 ? `<polygon points="${bx.toFixed(1)},${by.toFixed(1)} ${p1} ${p2}" fill="${esc(e.couleur)}"/>` : ""}</g>`;
       }
       const lw = (e.largeur / 100) * w;
       const lh = (e.hauteur / 100) * h;

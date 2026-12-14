@@ -130,7 +130,7 @@ export const schemaImageCle = z.object({
 // % du cadre. Pour une ligne ou une flèche, x et y sont le départ, x2 et y2
 // l'arrivée. Chaque élément a ses propres images clés : leurs x et y sont des
 // décalages en % ajoutés à la position de l'élément.
-export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "trace", "compteur"] as const;
+export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "trace", "compteur", "groupe"] as const;
 export type TypeElementLibre = (typeof TYPES_ELEMENT_LIBRE)[number];
 
 export const schemaElementLibre = z.object({
@@ -180,15 +180,78 @@ export const schemaElementLibre = z.object({
   // Ordre d'empilement : plus grand passe par-dessus.
   ordre: z.number().int().min(-100).max(100).default(0),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
+  // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
+  // le suit. Son x et son y deviennent alors un décalage en % depuis le
+  // centre du parent (0 et 0 : posé sur le parent), et le mouvement, la
+  // rotation, l'échelle et l'opacité du parent s'ajoutent aux siens.
+  // Absent : élément libre dans le cadre, comme avant.
+  parent: z.string().min(1).max(60).optional(),
+  // Étape 20 : précomposition. Un élément de type groupe contient des
+  // enfants, animable d'un bloc avec ses propres images clés, pendant que
+  // chaque enfant garde les siennes. Le x et le y d'un enfant sont un
+  // décalage en % depuis le centre du groupe. Un groupe peut contenir un
+  // groupe. Vide pour les autres types.
+  get enfants() {
+    return z.array(schemaElementLibre).max(60).default([]);
+  },
 });
 export type ElementLibre = z.infer<typeof schemaElementLibre>;
 
-export const schemaContenuSceneLibre = z.object({
-  type: z.literal("scene-libre"),
-  // Fond du plan : une des trois couleurs du projet.
-  fond: z.enum(FONDS_3D).default("sombre"),
-  elements: z.array(schemaElementLibre).min(1).max(120),
-});
+// Étape 20 : contrôle du parentage et des groupes. Ids uniques dans toute la
+// scène, parent présent au même niveau, aucun cycle (A suit B qui suit A),
+// un groupe a au moins un enfant, les autres types n'en ont pas, et les
+// groupes ne s'imbriquent pas sans fin.
+const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
+  const erreurs: string[] = [];
+  const ids = new Set<string>();
+  let total = 0;
+  const visiter = (niveau: ElementLibre[], profondeur: number) => {
+    const parId = new Map(niveau.map((e) => [e.id, e]));
+    for (const e of niveau) {
+      total++;
+      if (ids.has(e.id)) erreurs.push(`id en double : ${e.id}`);
+      ids.add(e.id);
+      if (e.type === "groupe" && e.enfants.length === 0)
+        erreurs.push(`groupe ${e.id} sans enfant : un groupe contient au moins un élément`);
+      if (e.type !== "groupe" && e.enfants.length > 0)
+        erreurs.push(`${e.id} : seuls les groupes contiennent des enfants`);
+      if (profondeur > 5) erreurs.push(`${e.id} : groupes imbriqués trop profondément (5 niveaux au plus)`);
+      if (e.parent) {
+        if (e.parent === e.id) erreurs.push(`${e.id} : un élément ne peut pas être son propre parent`);
+        else if (!parId.has(e.parent))
+          erreurs.push(`${e.id} : parent introuvable au même niveau : ${e.parent}`);
+        else {
+          const vus = new Set<string>([e.id]);
+          let courant: ElementLibre | undefined = parId.get(e.parent);
+          while (courant?.parent) {
+            if (vus.has(courant.parent)) {
+              erreurs.push(`${e.id} : cycle de parentage, un élément ne peut pas suivre un élément qui le suit`);
+              break;
+            }
+            vus.add(courant.id);
+            courant = parId.get(courant.parent);
+          }
+        }
+      }
+      if (e.enfants.length) visiter(e.enfants, profondeur + 1);
+    }
+  };
+  visiter(elements, 1);
+  if (total > 300) erreurs.push(`scène trop grande : ${total} éléments, 300 au plus`);
+  return erreurs;
+};
+
+export const schemaContenuSceneLibre = z
+  .object({
+    type: z.literal("scene-libre"),
+    // Fond du plan : une des trois couleurs du projet.
+    fond: z.enum(FONDS_3D).default("sombre"),
+    elements: z.array(schemaElementLibre).min(1).max(120),
+  })
+  .superRefine((contenu, ctx) => {
+    for (const message of erreursSceneLibre(contenu.elements))
+      ctx.addIssue({ code: "custom", path: ["elements"], message });
+  });
 export type ContenuSceneLibre = z.infer<typeof schemaContenuSceneLibre>;
 
 export const TRANSITIONS = ["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"] as const;
