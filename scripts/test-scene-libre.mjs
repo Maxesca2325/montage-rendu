@@ -1,6 +1,6 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibre.ts";
+import { COURBES_LIBRES, arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibreLogique.ts";
 import { verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 

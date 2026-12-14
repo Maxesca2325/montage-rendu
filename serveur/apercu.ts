@@ -5,7 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
 import { COURBES } from "../src/regles";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
-import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibre";
+import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
 
