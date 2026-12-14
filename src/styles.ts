@@ -1,4 +1,4 @@
-// Fiches de styles par niche et sous-niche (étape 4 du plan, première série).
+// Fiches de styles par niche et sous-niche (étape 4, première série ; étape 9, deuxième série YouTube).
 //
 // Comme dans Calque : chaque niche a 2 ou 3 styles artistiques. L'IA (ou toi) en choisit un
 // et le garde jusqu'au bout ; le contrôle avant export vérifie ce que le style chiffre.
@@ -64,6 +64,18 @@ const TASTY: Source = { nom: "Productrices de Tasty, CNBC 2017", lien: "https://
 const NEISTAT: Source = { nom: "Casey Neistat, entretien PremiumBeat", lien: "https://www.premiumbeat.com/blog/casey-neistat-creative-video-content/" };
 const NEEBS: Source = { nom: "Montage de Neebs Gaming (Creator Handbook)", lien: "https://www.creatorhandbook.net/how-neebs-gaming-edits-videos-to-make-them-funnier-and-how-you-can-too/" };
 const MORGAN: Source = { nom: "Sydney Morgan, blog officiel YouTube, 2023", lien: "https://blog.youtube/creator-and-artist-stories/how-sydney-morgan-creates-the-smoothest-makeup-transformations" };
+const TAB_FORTNITE: Source = { nom: "Kevin Tabares, monteur YouTube, guide de montage Fortnite", lien: "https://umbrellacreators.com/blog/how-to-edit-fortnite-videos" };
+const TAB_DEFI: Source = { nom: "Kevin Tabares, monteur YouTube, guide des vidéos défi en vrai", lien: "https://umbrellacreators.com/blog/how-to-edit-irl-challenge-videos" };
+const TAB_SKETCH: Source = { nom: "Kevin Tabares, monteur YouTube, guide des sketchs comiques", lien: "https://umbrellacreators.com/blog/how-to-edit-comedy-skit-videos" };
+const TAB_REACTION: Source = { nom: "Kevin Tabares, monteur YouTube, guide des vidéos de réaction", lien: "https://umbrellacreators.com/blog/how-to-edit-reaction-videos" };
+const TAB_CLASSEMENT: Source = { nom: "Kevin Tabares, monteur YouTube, guide des classements et tops", lien: "https://umbrellacreators.com/blog/how-to-edit-tier-list-and-top-10-videos" };
+const MKBHD_MESURE: Source = { nom: "Analyse mesurée de trois tests MKBHD, PandaStudio, 2026", lien: "https://www.writepanda.ai/blog/mkbhd-editing-style-measured/" };
+const MAHAFFIE: Source = { nom: "Michael Mahaffie, monteur de Starting 5, No Film School", lien: "https://nofilmschool.com/michael-mahaffie" };
+const MACHADO: Source = { nom: "Vitor Machado, monteur de résumés de football, entretien PeekWire", lien: "https://peekwire.com/article/what-makes-a-football-highlight-reel-useful-a-video-editors-view" };
+const DRAWTACTICS: Source = { nom: "DrawTactics, guide d'analyse vidéo de football", lien: "https://drawtactics.com/blog/product/football-video-analysis-tool-guide" };
+const EXPOCUT: Source = { nom: "ExpoCut, guide des vidéos meme, zooms et effets son", lien: "https://expocut.com/blog/make-a-meme-video.html" };
+const REUTERS: Source = { nom: "Reuters, vidéo verticale d'actualité", lien: "https://reutersagency.com/insights/reuters-vertical-video" };
+const BBC_UX: Source = { nom: "BBC News, vérification des images et vidéos, communiqué repris par Public Media Alliance", lien: "https://www.publicmediaalliance.org/?p=102949" };
 
 const sansChiffre = (note: string) => ({ planMoyen: null, planMax: null, duree: null, note });
 
@@ -117,7 +129,7 @@ export const NICHES: FicheNiche[] = [
     nom: "Tests tech",
     sousNiches: [
       { id: "test-produit", nom: "Test d'un produit", style: "studio" },
-      { id: "comparatif", nom: "Comparatif", style: "studio" },
+      { id: "comparatif", nom: "Comparatif", style: "comparatif" },
       { id: "deballage", nom: "Déballage rapide", style: "deballage" },
     ],
     styles: [
@@ -148,6 +160,20 @@ export const NICHES: FicheNiche[] = [
         sousTitres: { position: "centre", motsMax: null, note: "Gros, au centre." },
         eviter: ["Un titre ou une miniature qui promet ce que la vidéo ne montre pas"],
         sources: [MKBHD],
+      },
+      {
+        id: "comparatif",
+        nom: "Comparatif face à face",
+        quand: "Deux produits, un même test, un verdict par critère pour aider à choisir.",
+        palette: { accent: "#2563eb", clair: "#f4f6f8", sombre: "#0e141b" },
+        polices: { titre: "Linéale géométrique, grasse", texte: "Linéale géométrique, normale" },
+        image: "Les deux produits filmés sous le même angle et la même lumière, gros plans identiques pour chaque critère.",
+        rythme: sansChiffre("Pas de chiffre de rythme propre au comparatif. Sur trois tests MKBHD mesurés, un plan dure environ 5,5 à 6,5 s en médiane : repère mesuré, pas une règle du style."),
+        mouvement: { courbe: "standard", animations: ["accroche", "fiche-chiffre", "barre-vote", "grille", "equation", "carte-phrase", "fin"], transitions: "Coupes franches d'un produit à l'autre. Le compteur fiche-chiffre montre chaque mesure, la barre-vote le score du critère." },
+        son: "Voix au premier plan. Un petit son de calque son marque le point gagné, sans couvrir la voix.",
+        sousTitres: { position: "bas", motsMax: null, note: "Sobres, une ligne, le nom du produit gagnant du critère en texte à l'écran." },
+        eviter: ["Comparer deux plans filmés dans des conditions différentes", "Donner le verdict avant d'avoir montré le test", "Cacher le critère où le gagnant perd"],
+        sources: [MKBHD, ZENK, MKBHD_MESURE],
       },
     ],
   },
@@ -195,6 +221,7 @@ export const NICHES: FicheNiche[] = [
     sousNiches: [
       { id: "journee", nom: "Une journée avec moi", style: "journal" },
       { id: "voyage-vlog", nom: "Vlog de voyage", style: "cinema" },
+      { id: "defi-vlog", nom: "Défi et expérience", style: "defi" },
     ],
     styles: [
       {
@@ -225,6 +252,20 @@ export const NICHES: FicheNiche[] = [
         eviter: ["Les effets de transition voyants"],
         sources: [NEISTAT],
       },
+      {
+        id: "defi",
+        nom: "Vlog défi",
+        quand: "Un défi ou une expérience avec une règle claire et un résultat gardé pour la fin, ton énergique.",
+        palette: { accent: "#ff3b30", clair: "#ffffff", sombre: "#101014" },
+        polices: { titre: "Linéale extra-grasse, en capitales", texte: "Linéale grasse" },
+        image: "Face caméra et plans larges qui montrent l'enjeu, couleurs franches, le compteur de progression toujours au même endroit.",
+        rythme: sansChiffre("Pas de chiffre de rythme de plan sourcé. Le guide de Kevin Tabares pose la règle du défi, l'enjeu et la règle qui crée le problème dans les 30 premières secondes."),
+        mouvement: { courbe: "entree", animations: ["accroche", "fiche-chiffre", "coupes-rapides", "chute", "fin"], transitions: "Coupes franches. Zoom par images clés sur la réaction, compteur fiche-chiffre à chaque étape du défi." },
+        son: "Musique qui monte avec l'enjeu, effets son en calques son sur les réussites et les échecs, silence court avant le résultat.",
+        sousTitres: { position: "centre", motsMax: null, note: "Gros mots clés au centre, la règle du défi rappelée en texte court." },
+        eviter: ["Expliquer toutes les règles avant de montrer l'enjeu", "Montrer le résultat avant la fin", "Cacher les moments où le défi peut échouer"],
+        sources: [TAB_DEFI, NEISTAT],
+      },
     ],
   },
   {
@@ -233,6 +274,7 @@ export const NICHES: FicheNiche[] = [
     sousNiches: [
       { id: "moments-droles", nom: "Moments drôles", style: "comique" },
       { id: "guide-jeu", nom: "Guide et astuces", style: "guide" },
+      { id: "defi-jeu", nom: "Défi et montée en classement", style: "defi-classement" },
     ],
     styles: [
       {
@@ -262,6 +304,20 @@ export const NICHES: FicheNiche[] = [
         sousTitres: { position: "bas", motsMax: null, note: "Une ligne." },
         eviter: ["Les temps morts entre deux étapes"],
         sources: [NEEBS],
+      },
+      {
+        id: "defi-classement",
+        nom: "Défi et classement",
+        quand: "Une montée en classement ou un défi de jeu, partie après partie, avec la progression toujours visible.",
+        palette: { accent: "#facc15", clair: "#ffffff", sombre: "#0b0f1a" },
+        polices: { titre: "Linéale extra-grasse, en capitales, contour noir", texte: "Linéale grasse" },
+        image: "Capture du jeu plein cadre, le rang ou le score rappelé au même endroit, combats gardés à vitesse réelle pour rester lisibles.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : couper les déplacements et l'attente, garder le moment qui décide la partie, défaites comprises."),
+        mouvement: { courbe: "entree", animations: ["accroche", "fiche-chiffre", "barre-vote", "coupes-rapides", "chute", "fin"], transitions: "Coupes franches entre les parties. Compteur fiche-chiffre pour le rang, zoom par images clés sur l'action décisive." },
+        son: "Voix au-dessus du son du jeu, effets son en calques son avec retenue sur les moments forts.",
+        sousTitres: { position: "centre", motsMax: null, note: "Gros mots clés au centre, rang et objectif en texte court." },
+        eviter: ["Ne garder que les victoires, ce qui enlève le risque", "Cacher le rang ou l'objectif en cours de vidéo", "Accélérer un combat au point de le rendre illisible"],
+        sources: [TAB_FORTNITE, TAB_CLASSEMENT, NEEBS],
       },
     ],
   },
@@ -300,6 +356,165 @@ export const NICHES: FicheNiche[] = [
         sousTitres: { position: "bas", motsMax: null, note: "Nom de chaque produit à l'écran." },
         eviter: ["Des couleurs retouchées qui trompent sur le rendu du produit"],
         sources: [MORGAN],
+      },
+    ],
+  },
+  {
+    id: "sport",
+    nom: "Sport",
+    sousNiches: [
+      { id: "resume-match", nom: "Résumé de match", style: "resume" },
+      { id: "histoire-sport", nom: "Histoire d'un sportif ou d'une équipe", style: "histoire-match" },
+      { id: "analyse-match", nom: "Analyse tactique", style: "analyse" },
+    ],
+    styles: [
+      {
+        id: "resume",
+        nom: "Résumé nerveux",
+        quand: "Les actions fortes d'un match pour un public qui connaît souvent déjà le résultat.",
+        palette: { accent: "#16a34a", clair: "#ffffff", sombre: "#0a120d" },
+        polices: { titre: "Linéale extra-grasse, en capitales", texte: "Linéale grasse" },
+        image: "Actions gardées avec assez de contexte pour juger le geste, ralenti sur le moment décisif, retour à vitesse réelle juste après.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : les actions les plus fortes tôt, une vidéo courte et centrée plutôt que remplie d'actions moyennes."),
+        mouvement: { courbe: "entree", animations: ["accroche", "fiche-chiffre", "coupes-rapides", "chute", "fin"], transitions: "Coupes franches calées sur les temps forts de la musique. Zoom par images clés et vitesse du plan pour le ralenti." },
+        son: "Bruit du public et du jeu au premier plan, musique sous les actions, silence court avant le geste décisif.",
+        sousTitres: { position: "bas", motsMax: null, note: "Score et noms en texte court, pas de phrase longue sur l'action." },
+        eviter: ["Remplir avec des actions moyennes pour tenir une durée", "Couper le contexte qui permet de juger l'action", "Mettre des effets avant d'avoir choisi les actions"],
+        sources: [MACHADO, MAHAFFIE],
+      },
+      {
+        id: "histoire-match",
+        nom: "Histoire du match",
+        quand: "Raconter le pourquoi et le comment d'un match ou d'un sportif, ton humain et posé.",
+        palette: { accent: "#d97706", clair: "#f7f2ea", sombre: "#171310" },
+        polices: { titre: "Serif grasse", texte: "Linéale, normale" },
+        image: "Visages, vestiaire et public autant que le terrain, couleurs chaudes, plans qui laissent respirer l'émotion.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : l'histoire humaine passe avant le score et les statistiques seules."),
+        mouvement: { courbe: "standard", animations: ["accroche", "carte-phrase", "fiche-chiffre", "chute", "fin"], transitions: "Coupes franches, fondus rares entre deux époques ou deux lieux." },
+        son: "Voix et ambiances au premier plan, musique basse qui suit la tension.",
+        sousTitres: { position: "bas", motsMax: null, note: "Phrases entières, une ligne à la fois." },
+        eviter: ["Raconter seulement le score", "Montrer une erreur sans ce qui la précède ni ce qui la suit"],
+        sources: [MAHAFFIE, MACHADO],
+      },
+      {
+        id: "analyse",
+        nom: "Analyse tactique",
+        quand: "Expliquer un choix de jeu, un espace ou un déplacement, pour un public qui veut comprendre.",
+        palette: { accent: "#0ea5e9", clair: "#f1f5f9", sombre: "#08131c" },
+        polices: { titre: "Linéale grasse", texte: "Linéale, normale" },
+        image: "Arrêt sur image au moment clé, flèches et zones sur l'espace libre, zoom sur la partie du terrain qui compte, puis reprise du mouvement.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : arrêter l'image le temps de montrer l'espace ou la course, puis relancer l'action."),
+        mouvement: { courbe: "standard", animations: ["accroche", "fiche-chiffre", "grille", "equation", "carte-phrase", "fin"], transitions: "Coupes franches. Arrêt sur image avec un plan image, zoom par images clés, ralenti par la vitesse du plan." },
+        son: "Voix au premier plan, son du match baissé pendant l'explication.",
+        sousTitres: { position: "bas", motsMax: null, note: "Une idée par sous-titre, le mot clé du schéma en texte court." },
+        eviter: ["Dessiner sur une image qui bouge encore", "Montrer un schéma sans relancer l'action ensuite", "Empiler les flèches au point de cacher les joueurs"],
+        sources: [DRAWTACTICS, MAHAFFIE],
+      },
+    ],
+  },
+  {
+    id: "humour",
+    nom: "Humour",
+    sousNiches: [
+      { id: "sketch", nom: "Sketch joué", style: "sketch" },
+      { id: "reaction", nom: "Réaction à une vidéo", style: "reaction" },
+      { id: "meme", nom: "Montage meme et absurde", style: "absurde" },
+    ],
+    styles: [
+      {
+        id: "sketch",
+        nom: "Sketch à chute",
+        quand: "Une scène jouée avec une situation claire et une chute, ton sec ou absurde.",
+        palette: { accent: "#f97316", clair: "#fffaf2", sombre: "#17110b" },
+        polices: { titre: "Linéale grasse", texte: "Linéale, normale" },
+        image: "Plans assez larges pour voir le corps et les réactions, lumière simple, aucun effet qui distrait de la blague.",
+        rythme: sansChiffre("Pas de chiffre de rythme de plan sourcé : serrer l'air avant la chute, garder un temps sur la réaction après. Sur les dernières vidéos mesurées de Ryan George et Viva La Dirt League, la plupart durent entre environ 2 min 20 et 5 min."),
+        mouvement: { courbe: "standard", animations: ["accroche", "carte-phrase", "chute", "fin"], transitions: "Coupes franches sur la réplique et sur la réaction. Finir sur la dernière blague, sans rallonger." },
+        son: "Son de la pièce régulier sous les coupes, effets son rares et seulement pour appuyer une blague.",
+        sousTitres: { position: "bas", motsMax: null, note: "Phrases entières, sans montrer la chute avant qu'elle soit dite." },
+        eviter: ["Garder la prise la plus propre plutôt que la plus drôle", "Couper la réaction après la chute", "Continuer après la dernière blague"],
+        sources: [TAB_SKETCH, NEEBS],
+      },
+      {
+        id: "reaction",
+        nom: "Réaction zoom",
+        quand: "Réagir à une vidéo ou un moment, avec commentaire, pause et retour sur le détail drôle.",
+        palette: { accent: "#e11d48", clair: "#ffffff", sombre: "#140a10" },
+        polices: { titre: "Linéale extra-grasse, en capitales, contour noir", texte: "Linéale grasse" },
+        image: "La vidéo regardée plein cadre, le visage en petit coin, arrêt sur image et zoom sur le détail commenté.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : couper les passages où l'on regarde sans rien dire, garder la pause et le retour sur le moment clé."),
+        mouvement: { courbe: "entree", animations: ["accroche", "coupes-rapides", "chute", "fin"], transitions: "Coupes franches. Zoom par images clés sur le visage ou le détail, ralenti par la vitesse du plan pour revoir le moment." },
+        son: "Voix au-dessus du son de la vidéo regardée, son baissé pendant le commentaire puis remonté après.",
+        sousTitres: { position: "centre", motsMax: null, note: "Gros mots clés au centre sur la réaction." },
+        eviter: ["Laisser tourner la vidéo sans commentaire", "Mettre un zoom et un effet sur chaque phrase", "Reprendre une vidéo entière sans la transformer par le commentaire"],
+        sources: [TAB_REACTION, EXPOCUT],
+      },
+      {
+        id: "absurde",
+        nom: "Montage absurde",
+        quand: "Un montage meme court, zooms secs, arrêts sur image et effets son qui font la blague.",
+        palette: { accent: "#84cc16", clair: "#ffffff", sombre: "#0d1206" },
+        polices: { titre: "Linéale extra-grasse, en capitales, contour noir", texte: "Linéale grasse" },
+        image: "Gros textes lisibles sur l'image, zoom sec sur la réaction, arrêt sur image sur la chute.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : la coupe et le silence font le temps de la blague, finir pendant que c'est encore drôle."),
+        mouvement: { courbe: "entree", animations: ["accroche", "coupes-rapides", "logo-clignote", "chute", "fin"], transitions: "Coupes franches et flash rares. Zoom sec par images clés, arrêt sur image avec un plan image." },
+        son: "Effet son en calque son posé exactement sur le moment visuel, silence sec avant la chute, voix toujours au-dessus des effets.",
+        sousTitres: { position: "centre", motsMax: null, note: "Gros mots au centre, lus d'un coup d'oeil." },
+        eviter: ["Un effet qui ne marque aucun moment", "Expliquer la blague par le son ou le texte", "Garder le plan après la chute jusqu'à ce qu'elle retombe"],
+        sources: [EXPOCUT, TAB_SKETCH, NEEBS],
+      },
+    ],
+  },
+  {
+    id: "actualites",
+    nom: "Actualités",
+    sousNiches: [
+      { id: "flash-info", nom: "Flash info vertical", style: "flash" },
+      { id: "reportage", nom: "Reportage terrain", style: "reportage" },
+      { id: "contexte-actu", nom: "Contexte et chiffres de l'actualité", style: "contexte" },
+    ],
+    styles: [
+      {
+        id: "flash",
+        nom: "Flash info vertical",
+        quand: "Un fait confirmé, dit vite en vertical, pour un public qui découvre l'info sur son téléphone.",
+        palette: { accent: "#dc2626", clair: "#ffffff", sombre: "#0f1115" },
+        polices: { titre: "Linéale extra-grasse, en capitales", texte: "Linéale grasse" },
+        image: "Image cadrée pour le vertical dès le départ, pas un large recadré au hasard, source et lieu en texte court.",
+        rythme: { planMoyen: null, planMax: null, duree: [25, 90], note: "Les clips verticaux de Reuters durent en général de 25 s à une minute et demie, cadrés et montés pour le fil vertical." },
+        mouvement: { courbe: "standard", animations: ["accroche", "fiche-chiffre", "carte-phrase", "fin"], transitions: "Coupes franches. Un seul fait, un seul chiffre clé en compteur fiche-chiffre si le chiffre est confirmé." },
+        son: "Voix claire au premier plan, son d'origine gardé quand il prouve le fait, pas de musique qui dramatise.",
+        sousTitres: { position: "bas", motsMax: null, note: "Phrases courtes et entières, lisibles sans le son, source citée à l'écran." },
+        eviter: ["Publier vite un fait non vérifié", "Une image d'un autre événement ou d'un autre jour", "Un titre qui dit plus que le fait confirmé"],
+        sources: [REUTERS, BBC_UX],
+      },
+      {
+        id: "reportage",
+        nom: "Reportage terrain",
+        quand: "Montrer un lieu et des témoins, avec ce qui est vu sur place et ce qui reste à confirmer.",
+        palette: { accent: "#0369a1", clair: "#f4f7f9", sombre: "#0b141b" },
+        polices: { titre: "Linéale grasse", texte: "Linéale, normale" },
+        image: "Plans du lieu, visages des témoins, lumière naturelle, aucune retouche qui change le sens de la scène.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : laisser le temps de voir le lieu et d'entendre le témoin en entier."),
+        mouvement: { courbe: "standard", animations: ["accroche", "carte-phrase", "fiche-chiffre", "fin"], transitions: "Coupes franches, zoom lent par images clés sur le détail qui prouve le lieu." },
+        son: "Ambiance du lieu et voix des témoins au premier plan, musique absente ou très basse.",
+        sousTitres: { position: "bas", motsMax: null, note: "Nom et rôle de la personne qui parle, phrases entières." },
+        eviter: ["Couper un témoin au milieu d'une phrase qui change le sens", "Présenter une rumeur comme un fait vu sur place", "Cacher ce qu'on ne sait pas encore"],
+        sources: [BBC_UX, REUTERS],
+      },
+      {
+        id: "contexte",
+        nom: "Contexte et chiffres",
+        quand: "Expliquer pourquoi une actualité compte, avec les chiffres confirmés et leur source.",
+        palette: { accent: "#1d4ed8", clair: "#eef1f6", sombre: "#0a0f1c" },
+        polices: { titre: "Linéale grasse", texte: "Linéale, normale" },
+        image: "Cartes et graphiques simples sur fond uni, archives datées et sourcées à l'écran, pas d'image d'ambiance trompeuse.",
+        rythme: sansChiffre("Pas de chiffre de rythme sourcé : un chiffre à la fois, le temps de lire sa source et sa date."),
+        mouvement: { courbe: "standard", animations: ["accroche", "fiche-chiffre", "grille", "barre-vote", "equation", "carte-phrase", "fin"], transitions: "Coupes franches entre les cartes. Compteur fiche-chiffre et grille pour les parts et les totaux confirmés." },
+        son: "Voix au premier plan, aucun effet son sur les chiffres graves.",
+        sousTitres: { position: "bas", motsMax: null, note: "Phrases entières, source du chiffre en texte court à l'écran." },
+        eviter: ["Un chiffre sans source ni date", "Mélanger un fait confirmé et une opinion sans le dire", "Un graphique qui grossit un écart par son échelle"],
+        sources: [BBC_UX, REUTERS, KULGEMEYER],
       },
     ],
   },
