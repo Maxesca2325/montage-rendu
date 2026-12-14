@@ -1,0 +1,700 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import {
+  NOMS_ANIMATIONS,
+  dureeTotale,
+  schemaBrief,
+  verifierProjet,
+  type Calque,
+  type Plan,
+  type Projet,
+} from "../src/projet";
+import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
+import { controlerProjet } from "../src/regles";
+import { NICHES, controlerStyle, trouverStyle } from "../src/styles";
+import {
+  ecrireProjetEspace,
+  lienSigneLecture,
+  lireOctets,
+  lireProjetEspace,
+  listerPrefixe,
+  listerProjetsEspace,
+  ErreurStockage,
+} from "./stockage";
+import { rendreApercuPng } from "./apercu";
+import { ErreurRendu, lancerRendu, statutRendu } from "./rendu";
+
+const json = (data: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+});
+
+const fail = (message: string) => ({
+  isError: true as const,
+  content: [{ type: "text" as const, text: message }],
+});
+
+async function guard<T>(fn: () => Promise<T>) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof ErreurStockage || e instanceof ErreurRendu) return fail(e.message);
+    if (e instanceof z.ZodError) {
+      return fail(e.issues.map((i) => `${i.path.join(".") || "entree"} : ${i.message}`).join(" ; "));
+    }
+    return fail(`Erreur : ${(e as Error).message}`);
+  }
+}
+
+const QUESTIONS_BRIEF = [
+  { champ: "typeVideo", question: "Quel type de vidéo veux-tu faire (Short/Reel, vidéo YouTube, extrait, pub) ?" },
+  { champ: "sujet", question: "Quel est le sujet exact et le message principal ?" },
+  { champ: "format", question: "Quel format : 9:16 (vertical) ou 16:9 (horizontal) ?" },
+  { champ: "dureeCible", question: "Quelle durée vises-tu (ex : 45 s, 3 min) ?" },
+  { champ: "publicCible", question: "À qui s'adresse la vidéo ?" },
+  { champ: "ton", question: "Quel ton veux-tu donner (nerveux, calme, pédagogique, drôle, sérieux) ?" },
+  { champ: "langue", question: "En quelle langue : français (fr), créole haïtien (ht) ou les deux (fr+ht) ?" },
+  { champ: "matiere", question: "Quelles images, vidéos ou rushs as-tu déjà (ou seulement des animations) ?" },
+  { champ: "son", question: "Quel son veux-tu (voix off, face caméra, musique, bruitages) ?" },
+  { champ: "appelAction", question: "Quel appel à l'action à la fin (commenter, s'abonner, visiter un lien) ?" },
+  { champ: "niche", question: "Quelle niche et quel style artistique (optionnel, voir list_animations) ?" },
+];
+
+type Mot = { mot: string; debut: number; fin: number };
+
+async function transcrireViaGroq(
+  cheminOuUrl: string,
+  langue?: "fr" | "ht",
+): Promise<{ texte: string; langue: string | null; mots: Mot[] }> {
+  const groq = process.env.GROQ_API_KEY || "";
+  if (!groq) {
+    throw new Error("La clé GROQ_API_KEY manque dans les réglages Vercel pour transcrire.");
+  }
+
+  let blob: Blob;
+  let nom = "audio.mp4";
+  if (/^rushs\/[\w.-]+$/.test(cheminOuUrl)) {
+    const octets = await lireOctets(cheminOuUrl);
+    if (!octets) throw new Error("Fichier introuvable dans le stockage montage-rushs.");
+    blob = new Blob([new Uint8Array(octets)]);
+    nom = cheminOuUrl.split("/").pop() || nom;
+  } else if (/^https:\/\//.test(cheminOuUrl)) {
+    const r = await fetch(cheminOuUrl, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error(`Impossible de télécharger le média (${r.status}).`);
+    blob = new Blob([await r.arrayBuffer()]);
+    nom = new URL(cheminOuUrl).pathname.split("/").pop() || nom;
+  } else {
+    throw new Error("Indique un chemin 'rushs/...' ou un lien https valide.");
+  }
+
+  const form = new FormData();
+  form.append("file", blob, nom);
+  form.append("model", "whisper-large-v3-turbo");
+  form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "word");
+  if (langue) form.append("language", langue);
+
+  const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${groq}` },
+    body: form,
+    signal: AbortSignal.timeout(60000),
+  });
+  const d = (await res.json().catch(() => ({}))) as {
+    text?: string;
+    language?: string;
+    words?: { word: string; start: number; end: number }[];
+    error?: { message?: string };
+  };
+  if (!res.ok) {
+    throw new Error(d?.error?.message ?? `Groq a répondu ${res.status}.`);
+  }
+  const mots: Mot[] = (d.words ?? [])
+    .map((m) => ({ mot: String(m.word).trim(), debut: m.start, fin: m.end }))
+    .filter((m) => m.mot.length > 0);
+  return { texte: d.text ?? "", langue: d.language ?? langue ?? null, mots };
+}
+
+function grouperMotsEnSousTitres(mots: Mot[], motsMax: number): Calque[] {
+  const calques: Calque[] = [];
+  const tailleGroupe = Math.max(1, Math.min(12, motsMax));
+  for (let i = 0; i < mots.length; i += tailleGroupe) {
+    const tranche = mots.slice(i, i + tailleGroupe);
+    const debut = Math.max(0, tranche[0].debut);
+    const fin = Math.max(debut + 0.25, tranche[tranche.length - 1].fin);
+    const texte = tranche.map((m) => m.mot).join(" ").slice(0, 120);
+    if (!texte) continue;
+    calques.push({
+      id: `auto-${i}`,
+      type: "sous-titre",
+      debut: Number(debut.toFixed(2)),
+      duree: Number((fin - debut).toFixed(2)),
+      texte,
+    });
+  }
+  return calques;
+}
+
+export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
+  const { espace, publicUrl } = opts;
+  const server = new McpServer(
+    { name: "studio-montage", version: "1.0.0" },
+    {
+      instructions:
+        "Studio de montage vidéo de Max. Règle absolue : avant de créer une vidéo avec create_video, appelle brief_questions et pose à Max toutes les questions manquantes (ne jamais inventer de brief ni partir d'un exemple tout fait). Vérifie toujours le projet avec check_video et regarde au moins un aperçu avec render_frame avant export_video.",
+    },
+  );
+
+  const lienEditeur = (id: string) => `${publicUrl}/?projet=${encodeURIComponent(id)}#p=${encodeURIComponent(id)}`;
+
+  server.registerTool(
+    "brief_questions",
+    {
+      title: "Questions du brief vidéo",
+      description:
+        "Liste les questions obligatoires à poser à Max avant de créer une vidéo (type, sujet, format, durée, public, ton, langue fr/ht, matière, son, appel à l'action, niche/style).",
+      annotations: { readOnlyHint: true },
+    },
+    async () =>
+      json({
+        consigne:
+          "Pose à Max les questions auxquelles il n'a pas encore répondu avant d'appeler create_video. Ne remplis jamais un champ à sa place sans son accord.",
+        questions: QUESTIONS_BRIEF,
+        nichesDisponibles: NICHES.flatMap((n) =>
+          n.styles.map((s) => ({ niche: n.id, nicheNom: n.nom, style: s.id, nom: s.nom })),
+        ),
+      }),
+  );
+
+  server.registerTool(
+    "create_video",
+    {
+      title: "Créer un projet vidéo",
+      description:
+        "Crée un nouveau projet vidéo privé. Refuse de démarrer si le brief n'est pas rempli complètement. Le brief est gardé avec le projet.",
+      inputSchema: {
+        titre: z.string().min(1).max(120),
+        format: z.enum(["9:16", "16:9"]),
+        brief: schemaBrief,
+        niche: z.string().max(60).optional(),
+        style: z.string().max(60).optional(),
+        couleurs: z
+          .object({
+            accent: z.string(),
+            clair: z.string(),
+            sombre: z.string(),
+          })
+          .optional(),
+      },
+    },
+    async ({ titre, format, brief, niche, style, couleurs }) =>
+      guard(async () => {
+        const styleTrouve = trouverStyle(niche, style);
+        const palette = couleurs ?? {
+          accent: styleTrouve?.palette.accent ?? "#1f3fe0",
+          clair: styleTrouve?.palette.clair ?? "#efeeea",
+          sombre: styleTrouve?.palette.sombre ?? "#0b0d12",
+        };
+        const id = `p-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+        const projet: Projet = {
+          version: 1,
+          titre,
+          format,
+          pack: "decryptage",
+          niche,
+          style: style ?? styleTrouve?.id,
+          couleurs: palette,
+          brief,
+          plans: [
+            {
+              id: `plan-${randomUUID().slice(0, 6)}`,
+              duree: 2.5,
+              contenu: {
+                type: "animation",
+                animation: "accroche",
+                reglages: {
+                  ligne: brief.sujet.slice(0, 50),
+                  motCle: brief.typeVideo.slice(0, 24),
+                },
+              },
+              imagesCles: [],
+              transition: { type: "coupe", duree: 0.4 },
+              flouMouvement: false,
+            },
+          ],
+          calques: [],
+        };
+        await ecrireProjetEspace(espace, id, projet);
+        return json({
+          id,
+          titre: projet.titre,
+          format: projet.format,
+          niche: projet.niche ?? null,
+          style: projet.style ?? null,
+          brief: projet.brief,
+          editorUrl: lienEditeur(id),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "list_projects",
+    {
+      title: "Lister mes projets",
+      description: "Liste les projets vidéo enregistrés dans ton espace privé.",
+      annotations: { readOnlyHint: true },
+    },
+    async () =>
+      guard(async () => {
+        const liste = await listerProjetsEspace(espace);
+        return json(liste.map((p) => ({ ...p, editorUrl: lienEditeur(p.id) })));
+      }),
+  );
+
+  server.registerTool(
+    "import_media",
+    {
+      title: "Importer un média",
+      description:
+        "Donne un lien signé prêt pour le montage depuis un fichier du stockage (chemin 'rushs/...') ou valide un lien https, et peut l'ajouter directement à un projet.",
+      inputSchema: {
+        chemin: z.string().optional().describe("Chemin dans montage-rushs (ex : rushs/123.mp4). Laisser vide pour lister les rushs."),
+        url: z.string().url().optional().describe("Lien https externe si le fichier n'est pas dans montage-rushs."),
+        type: z.enum(["video", "image", "son"]).optional(),
+        projetId: z.string().optional().describe("Si fourni, ajoute ce média au projet."),
+        duree: z.number().positive().max(3600).optional(),
+        debut: z.number().min(0).optional().describe("Pour un calque son : moment de départ en secondes."),
+      },
+    },
+    async ({ chemin, url, type, projetId, duree, debut }) =>
+      guard(async () => {
+        if (!chemin && !url) {
+          const rushs = await listerPrefixe("rushs");
+          return json({
+            rushs: rushs.map((r) => ({
+              chemin: `rushs/${r.name}`,
+              taille: Number(r.metadata?.size ?? 0),
+              mime: String(r.metadata?.mimetype ?? ""),
+              date: r.created_at ?? "",
+            })),
+          });
+        }
+        const src = chemin ? await lienSigneLecture(chemin) : url!;
+        if (!projetId) {
+          return json({ src, chemin: chemin ?? null, type: type ?? null });
+        }
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const p = structuredClone(rec.projet);
+        const mediaType = type ?? "video";
+        const d = duree ?? 4;
+        if (mediaType === "son") {
+          p.calques.push({
+            id: `son-${randomUUID().slice(0, 6)}`,
+            type: "son",
+            debut: debut ?? 0,
+            duree: d,
+            src,
+            debutSource: 0,
+            volume: 1,
+            fondu: 0.3,
+          });
+        } else if (mediaType === "image") {
+          p.plans.push({
+            id: `plan-${randomUUID().slice(0, 6)}`,
+            duree: d,
+            contenu: { type: "image", src, noirEtBlanc: false, zoom: true },
+            imagesCles: [],
+            transition: { type: "coupe", duree: 0.4 },
+            flouMouvement: false,
+          });
+        } else {
+          p.plans.push({
+            id: `plan-${randomUUID().slice(0, 6)}`,
+            duree: d,
+            contenu: { type: "video", src, vitesse: 1, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
+            imagesCles: [],
+            transition: { type: "coupe", duree: 0.4 },
+            flouMouvement: false,
+          });
+        }
+        await ecrireProjetEspace(espace, projetId, p);
+        return json({ ok: true, src, dureeTotale: dureeTotale(p), plans: p.plans.length, calques: p.calques.length });
+      }),
+  );
+
+  server.registerTool(
+    "list_animations",
+    {
+      title: "Lister les animations et styles",
+      description:
+        "Liste toutes les animations disponibles avec leurs réglages, ainsi que les fiches de styles par niche.",
+      annotations: { readOnlyHint: true },
+    },
+    async () =>
+      json({
+        animations: Object.entries(ANIMATIONS_CATALOGUE).map(([id, info]) => ({
+          id,
+          ...info,
+        })),
+        styles: NICHES.flatMap((n) =>
+          n.styles.map((s) => ({
+            id: s.id,
+            niche: n.id,
+            nicheNom: n.nom,
+            nom: s.nom,
+            palette: s.palette,
+            animationsPermises: s.mouvement.animations,
+            sousTitres: s.sousTitres,
+          })),
+        ),
+      }),
+  );
+
+  server.registerTool(
+    "add_animation",
+    {
+      title: "Ajouter une animation",
+      description: "Ajoute un plan d'animation de la bibliothèque au projet.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        animation: z.enum(NOMS_ANIMATIONS),
+        duree: z.number().positive().max(120),
+        reglages: z.record(z.string(), z.unknown()).default({}),
+        index: z.number().int().min(0).optional(),
+        transition: z
+          .object({
+            type: z.enum(["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"]),
+            duree: z.number().min(0).max(2).default(0.4),
+          })
+          .optional(),
+        flouMouvement: z.boolean().optional(),
+      },
+    },
+    async ({ projetId, animation, duree, reglages, index, transition, flouMouvement }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const p = structuredClone(rec.projet);
+        const plan: Plan = {
+          id: `plan-${randomUUID().slice(0, 6)}`,
+          duree,
+          contenu: { type: "animation", animation, reglages },
+          imagesCles: [],
+          transition: transition ?? { type: "coupe", duree: 0.4 },
+          flouMouvement: flouMouvement ?? false,
+        };
+        if (index !== undefined && index <= p.plans.length) {
+          p.plans.splice(index, 0, plan);
+        } else {
+          p.plans.push(plan);
+        }
+        await ecrireProjetEspace(espace, projetId, p);
+        return json({
+          ok: true,
+          planId: plan.id,
+          plansCount: p.plans.length,
+          dureeTotale: dureeTotale(p),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "edit_timeline",
+    {
+      title: "Modifier la timeline",
+      description:
+        "Applique plusieurs modifications d'un coup sur un projet (métadonnées, ajout/modification/suppression/déplacement de plans et de calques).",
+      inputSchema: {
+        projetId: z.string().min(1),
+        ops: z
+          .array(
+            z.discriminatedUnion("op", [
+              z.object({
+                op: z.literal("update_meta"),
+                titre: z.string().min(1).max(120).optional(),
+                format: z.enum(["9:16", "16:9"]).optional(),
+                niche: z.string().max(60).optional(),
+                style: z.string().max(60).optional(),
+                couleurs: z.object({ accent: z.string(), clair: z.string(), sombre: z.string() }).optional(),
+              }),
+              z.object({
+                op: z.literal("add_plan"),
+                index: z.number().int().min(0).optional(),
+                plan: z.record(z.string(), z.unknown()),
+              }),
+              z.object({
+                op: z.literal("update_plan"),
+                id: z.string().min(1),
+                patch: z.record(z.string(), z.unknown()),
+              }),
+              z.object({
+                op: z.literal("remove_plan"),
+                id: z.string().min(1),
+              }),
+              z.object({
+                op: z.literal("move_plan"),
+                id: z.string().min(1),
+                index: z.number().int().min(0),
+              }),
+              z.object({
+                op: z.literal("add_layer"),
+                layer: z.record(z.string(), z.unknown()),
+              }),
+              z.object({
+                op: z.literal("update_layer"),
+                id: z.string().min(1),
+                patch: z.record(z.string(), z.unknown()),
+              }),
+              z.object({
+                op: z.literal("remove_layer"),
+                id: z.string().min(1),
+              }),
+            ]),
+          )
+          .min(1)
+          .max(100),
+      },
+    },
+    async ({ projetId, ops }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const p = structuredClone(rec.projet) as unknown as Record<string, unknown> & Projet;
+
+        for (const op of ops) {
+          if (op.op === "update_meta") {
+            if (op.titre !== undefined) p.titre = op.titre;
+            if (op.format !== undefined) p.format = op.format;
+            if (op.niche !== undefined) p.niche = op.niche;
+            if (op.style !== undefined) p.style = op.style;
+            if (op.couleurs !== undefined) p.couleurs = op.couleurs;
+          } else if (op.op === "add_plan") {
+            const nouveau = { id: `plan-${randomUUID().slice(0, 6)}`, ...op.plan } as Plan;
+            if (op.index !== undefined && op.index <= p.plans.length) p.plans.splice(op.index, 0, nouveau);
+            else p.plans.push(nouveau);
+          } else if (op.op === "update_plan") {
+            const idx = p.plans.findIndex((x) => x.id === op.id);
+            if (idx < 0) return fail(`Plan introuvable : ${op.id}`);
+            p.plans[idx] = { ...p.plans[idx], ...op.patch } as Plan;
+          } else if (op.op === "remove_plan") {
+            p.plans = p.plans.filter((x) => x.id !== op.id);
+          } else if (op.op === "move_plan") {
+            const idx = p.plans.findIndex((x) => x.id === op.id);
+            if (idx < 0) return fail(`Plan introuvable : ${op.id}`);
+            const [item] = p.plans.splice(idx, 1);
+            p.plans.splice(Math.min(op.index, p.plans.length), 0, item);
+          } else if (op.op === "add_layer") {
+            const nouveau = { id: `calque-${randomUUID().slice(0, 6)}`, ...op.layer } as Calque;
+            p.calques.push(nouveau);
+          } else if (op.op === "update_layer") {
+            const idx = p.calques.findIndex((x) => x.id === op.id);
+            if (idx < 0) return fail(`Calque introuvable : ${op.id}`);
+            p.calques[idx] = { ...p.calques[idx], ...op.patch } as Calque;
+          } else if (op.op === "remove_layer") {
+            p.calques = p.calques.filter((x) => x.id !== op.id);
+          }
+        }
+
+        const v = verifierProjet(p);
+        if (!v.ok) return fail(v.erreurs.join(" ; "));
+        await ecrireProjetEspace(espace, projetId, v.projet);
+        return json({
+          ok: true,
+          id: projetId,
+          titre: v.projet.titre,
+          dureeTotale: dureeTotale(v.projet),
+          plansCount: v.projet.plans.length,
+          calquesCount: v.projet.calques.length,
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "get_transcript",
+    {
+      title: "Transcrire un média",
+      description:
+        "Transcrit un son ou une vidéo (chemin 'rushs/...' ou lien https) avec Groq Whisper Large v3 Turbo et renvoie les mots avec leur minutage.",
+      inputSchema: {
+        source: z.string().min(1).describe("Chemin 'rushs/...' dans montage-rushs ou lien https."),
+        langue: z.enum(["fr", "ht"]).optional().describe("fr (français) ou ht (créole haïtien)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ source, langue }) =>
+      guard(async () => json(await transcrireViaGroq(source, langue))),
+  );
+
+  server.registerTool(
+    "auto_captions",
+    {
+      title: "Générer les sous-titres automatiques",
+      description:
+        "Crée ou remplace les sous-titres automatiques ('auto-...') du projet à partir d'une liste de mots minutés ou en transcrivant directement une source audio/vidéo.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        source: z.string().optional().describe("Chemin 'rushs/...' ou lien https à transcrire si mots n'est pas fourni."),
+        langue: z.enum(["fr", "ht"]).optional(),
+        mots: z
+          .array(z.object({ mot: z.string(), debut: z.number(), fin: z.number() }))
+          .optional(),
+        motsMax: z.number().int().min(1).max(12).optional(),
+      },
+    },
+    async ({ projetId, source, langue, mots, motsMax }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const p = structuredClone(rec.projet);
+        const listeMots = mots ?? (source ? (await transcrireViaGroq(source, langue)).mots : null);
+        if (!listeMots?.length) {
+          return fail("Fournis soit 'mots', soit 'source' (avec au moins un mot transcrit).");
+        }
+        const style = trouverStyle(p.niche, p.style);
+        const limite = motsMax ?? style?.sousTitres.motsMax ?? 4;
+        const nouveaux = grouperMotsEnSousTitres(listeMots, limite);
+        p.calques = [...p.calques.filter((c) => !c.id.startsWith("auto-")), ...nouveaux];
+        await ecrireProjetEspace(espace, projetId, p);
+        return json({
+          ok: true,
+          ajoutes: nouveaux.length,
+          motsParGroupe: limite,
+          calquesCount: p.calques.length,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "render_frame",
+    {
+      title: "Aperçu d'une image du montage",
+      description:
+        "Rend une image PNG de la vidéo à un instant donné (ou pour un plan précis) pour vérifier le cadrage, les sous-titres et les animations.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        instant: z.number().min(0).optional().describe("Moment en secondes (défaut : 0.5 s)."),
+        planId: z.string().optional().describe("Si fourni, calcule l'instant au milieu de ce plan."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ projetId, instant, planId }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        let t = instant ?? 0.5;
+        if (planId) {
+          let curseur = 0;
+          for (const pl of rec.projet.plans) {
+            if (pl.id === planId) {
+              t = curseur + pl.duree / 2;
+              break;
+            }
+            curseur += pl.duree;
+          }
+        }
+        const apercu = await rendreApercuPng(rec.projet, t);
+        return {
+          content: [
+            {
+              type: "image" as const,
+              data: apercu.png.toString("base64"),
+              mimeType: "image/png",
+            },
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  instant: t,
+                  largeur: apercu.largeur,
+                  hauteur: apercu.hauteur,
+                  planActif: apercu.planActif,
+                  sousTitresActifs: apercu.sousTitresActifs,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      }),
+  );
+
+  server.registerTool(
+    "check_video",
+    {
+      title: "Contrôler le projet avant export",
+      description:
+        "Vérifie le projet avec les règles des monteurs et le style choisi. Les erreurs bloquent le rendu ; les avertissements doivent être corrigés ou justifiés.",
+      inputSchema: { projetId: z.string().min(1) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ projetId }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) {
+          return json({ pret: false, erreurs: v.erreurs, avertissements: [] });
+        }
+        const avis = [...controlerProjet(v.projet), ...controlerStyle(v.projet)];
+        const erreurs = avis.filter((a) => a.niveau === "erreur");
+        const avertissements = avis.filter((a) => a.niveau === "attention");
+        return json({
+          pret: erreurs.length === 0,
+          erreurs,
+          avertissements,
+          dureeTotale: dureeTotale(v.projet),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "export_video",
+    {
+      title: "Exporter la vidéo en MP4",
+      description:
+        "Lance le rendu MP4 sur GitHub Actions après contrôle, ou vérifie l'avancement d'un rendu déjà lancé (en passant 'depuis') pour obtenir le lien du MP4.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        depuis: z.string().optional().describe("Horodatage retourné au lancement pour suivre le rendu et obtenir le lien MP4."),
+        justifications: z.string().optional().describe("Obligatoire s'il reste des avertissements non corrigés."),
+      },
+    },
+    async ({ projetId, depuis, justifications }) =>
+      guard(async () => {
+        if (depuis) {
+          return json(await statutRendu(depuis, publicUrl));
+        }
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) {
+          return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        }
+        const avis = [...controlerProjet(v.projet), ...controlerStyle(v.projet)];
+        const erreurs = avis.filter((a) => a.niveau === "erreur");
+        if (erreurs.length > 0) {
+          return fail(
+            `Export bloqué (${erreurs.length} erreur(s)) : ${erreurs.map((e) => e.message).join(" ; ")}`,
+          );
+        }
+        const avertissements = avis.filter((a) => a.niveau === "attention");
+        if (avertissements.length > 0 && !justifications?.trim()) {
+          return fail(
+            `Il reste ${avertissements.length} avertissement(s) à corriger ou justifier : ${avertissements.map((a) => a.message).join(" ; ")}`,
+          );
+        }
+        const res = await lancerRendu(v.projet);
+        return json({
+          ...res,
+          etat: "en_attente",
+          message:
+            "Rendu lancé sur GitHub Actions. Rappelle export_video avec 'depuis' dans 30 à 60 secondes pour suivre et récupérer le lien MP4.",
+        });
+      }),
+  );
+
+  return server;
+}
