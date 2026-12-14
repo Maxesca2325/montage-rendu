@@ -1,0 +1,161 @@
+// Étape 5 dans l'éditeur : transition d'entrée, mouvement (images clés), couleur et vitesse d'un plan.
+import { TRANSITIONS, type ImageCle, type NomTransition, type Plan } from "../../src/projet";
+
+const NOMS_TRANSITIONS: Record<NomTransition, string> = {
+  coupe: "Coupe franche",
+  fondu: "Fondu",
+  "glisse-gauche": "Glisse depuis la droite",
+  "glisse-droite": "Glisse depuis la gauche",
+  "glisse-haut": "Glisse depuis le bas",
+  "glisse-bas": "Glisse depuis le haut",
+  zoom: "Zoom",
+  flash: "Flash blanc",
+};
+
+type Cle = Omit<ImageCle, "t">;
+const CLE: Cle = { x: 0, y: 0, echelle: 1, rotation: 0, opacite: 1, courbe: "standard" };
+
+// Mouvements tout prêts : une image clé au début, une à la fin du plan.
+const MOUVEMENTS: { id: string; nom: string; debut: Partial<Cle>; fin: Partial<Cle> }[] = [
+  { id: "zoom-avant", nom: "Zoom avant", debut: { echelle: 1 }, fin: { echelle: 1.15 } },
+  { id: "zoom-arriere", nom: "Zoom arrière", debut: { echelle: 1.15 }, fin: { echelle: 1 } },
+  { id: "pop", nom: "Arrivée qui grandit", debut: { echelle: 0.6, opacite: 0 }, fin: { echelle: 1, opacite: 1, courbe: "entree" } },
+  { id: "glisse", nom: "Glissement lent", debut: { x: -4 }, fin: { x: 4 } },
+  { id: "monte", nom: "Montée", debut: { y: 8, opacite: 0 }, fin: { y: 0, opacite: 1, courbe: "entree" } },
+  { id: "rotation", nom: "Petite rotation", debut: { rotation: -4, echelle: 1.05 }, fin: { rotation: 0, echelle: 1 } },
+];
+
+const Curseur: React.FC<{ libelle: string; valeur: number; min: number; max: number; pas: number; memoriser: () => void; changer: (v: number) => void }> = ({
+  libelle,
+  valeur,
+  min,
+  max,
+  pas,
+  memoriser,
+  changer,
+}) => (
+  <div className="curseur">
+    <span>
+      {libelle} <b>{String(Math.round(valeur * 100) / 100).replace(".", ",")}</b>
+    </span>
+    <input type="range" min={min} max={max} step={pas} value={valeur} onPointerDown={memoriser} onChange={(e) => changer(Number(e.target.value))} />
+  </div>
+);
+
+export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, memoriser, modifier }) => {
+  const debut = plan.imagesCles[0];
+  const fin = plan.imagesCles[plan.imagesCles.length - 1];
+  const couleur = plan.couleur ?? { luminosite: 1, contraste: 1, saturation: 1, temperature: 0 };
+  const changerCle = (quelle: 0 | 1, k: keyof Cle, v: number | string) =>
+    modifier((p) => {
+      if (p.imagesCles.length < 2) p.imagesCles = [{ t: 0, ...CLE }, { t: p.duree, ...CLE }];
+      const cible = quelle === 0 ? p.imagesCles[0] : p.imagesCles[p.imagesCles.length - 1];
+      (cible as Record<string, unknown>)[k] = v;
+    });
+  return (
+    <>
+      <h3 className="titre-section">Transition d'entrée</h3>
+      <select
+        value={plan.transition.type}
+        onFocus={memoriser}
+        onChange={(e) => modifier((p) => void (p.transition = { ...p.transition, type: e.target.value as NomTransition }))}
+      >
+        {TRANSITIONS.map((t) => (
+          <option key={t} value={t}>
+            {NOMS_TRANSITIONS[t]}
+          </option>
+        ))}
+      </select>
+      {plan.transition.type !== "coupe" ? (
+        <Curseur libelle="Durée (s)" valeur={plan.transition.duree} min={0.1} max={2} pas={0.05} memoriser={memoriser} changer={(v) => modifier((p) => void (p.transition.duree = v))} />
+      ) : null}
+
+      <h3 className="titre-section">Mouvement</h3>
+      <div className="puces">
+        <button className={plan.imagesCles.length === 0 ? "actif" : ""} onClick={() => (memoriser(), modifier((p) => void (p.imagesCles = [])))}>
+          Aucun
+        </button>
+        {MOUVEMENTS.map((m) => (
+          <button
+            key={m.id}
+            onClick={() => {
+              memoriser();
+              modifier((p) => void (p.imagesCles = [{ t: 0, ...CLE, ...m.debut }, { t: p.duree, ...CLE, ...m.fin }]));
+            }}
+          >
+            {m.nom}
+          </button>
+        ))}
+      </div>
+      {debut && fin && plan.imagesCles.length >= 2 ? (
+        <div className="cles">
+          {([0, 1] as const).map((q) => {
+            const k = q === 0 ? debut : fin;
+            return (
+              <div key={q}>
+                <strong>{q === 0 ? "Début" : "Fin"}</strong>
+                <Curseur libelle="Taille" valeur={k.echelle} min={0} max={3} pas={0.01} memoriser={memoriser} changer={(v) => changerCle(q, "echelle", v)} />
+                <Curseur libelle="Gauche, droite (%)" valeur={k.x} min={-100} max={100} pas={1} memoriser={memoriser} changer={(v) => changerCle(q, "x", v)} />
+                <Curseur libelle="Haut, bas (%)" valeur={k.y} min={-100} max={100} pas={1} memoriser={memoriser} changer={(v) => changerCle(q, "y", v)} />
+                <Curseur libelle="Rotation (°)" valeur={k.rotation} min={-180} max={180} pas={1} memoriser={memoriser} changer={(v) => changerCle(q, "rotation", v)} />
+                <Curseur libelle="Opacité" valeur={k.opacite} min={0} max={1} pas={0.01} memoriser={memoriser} changer={(v) => changerCle(q, "opacite", v)} />
+              </div>
+            );
+          })}
+          <label>Courbe</label>
+          <select value={fin.courbe} onFocus={memoriser} onChange={(e) => changerCle(1, "courbe", e.target.value)}>
+            <option value="standard">Douce (Material)</option>
+            <option value="entree">Arrivée rapide puis calme</option>
+            <option value="sortie">Départ lent puis rapide</option>
+            <option value="lineaire">Régulière</option>
+          </select>
+          {plan.imagesCles.length > 2 ? <p className="discret">Ce plan a {plan.imagesCles.length} images clés : seuls le début et la fin se règlent ici.</p> : null}
+        </div>
+      ) : null}
+
+      <h3 className="titre-section">Couleur</h3>
+      {(
+        [
+          ["luminosite", "Luminosité", 0, 2, 0.01],
+          ["contraste", "Contraste", 0, 2, 0.01],
+          ["saturation", "Saturation", 0, 3, 0.01],
+          ["temperature", "Froid, chaud", -1, 1, 0.01],
+        ] as const
+      ).map(([k, nom, min, max, pas]) => (
+        <Curseur
+          key={k}
+          libelle={nom}
+          valeur={couleur[k]}
+          min={min}
+          max={max}
+          pas={pas}
+          memoriser={memoriser}
+          changer={(v) => modifier((p) => void (p.couleur = { ...couleur, ...p.couleur, [k]: v }))}
+        />
+      ))}
+      {plan.couleur ? (
+        <button className="discret" onClick={() => (memoriser(), modifier((p) => void delete p.couleur))}>
+          Couleurs d'origine
+        </button>
+      ) : null}
+
+      {plan.contenu.type === "video" ? (
+        <>
+          <h3 className="titre-section">Vitesse</h3>
+          <div className="puces">
+            {[0.25, 0.5, 1, 1.5, 2, 4].map((v) => (
+              <button
+                key={v}
+                className={plan.contenu.type === "video" && plan.contenu.vitesse === v ? "actif" : ""}
+                onClick={() => (memoriser(), modifier((p) => void (p.contenu.type === "video" && (p.contenu.vitesse = v))))}
+              >
+                {String(v).replace(".", ",")}x
+              </button>
+            ))}
+          </div>
+          <p className="discret">En dessous de 1x, c'est un ralenti. Le plan garde sa durée : la vidéo source avance plus ou moins vite.</p>
+        </>
+      ) : null}
+    </>
+  );
+};

@@ -1,0 +1,9 @@
+.titre-section { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--discret); margin: 20px 0 8px; }
+.curseur { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.curseur span { display: flex; justify-content: space-between; font-size: 13px; }
+.curseur input[type="range"] { width: 100%; accent-color: var(--accent); }
+.puces { display: flex; flex-wrap: wrap; gap: 6px; }
+.puces button { padding: 6px 10px; min-height: 34px; border-radius: 999px; font-size: 13px; border: 1px solid var(--ligne); }
+.puces button.actif { border-color: var(--accent); background: var(--surface-3); }
+.cles { display: grid; gap: 12px; margin-top: 10px; }
+.cles > div { background: var(--surface); border: 1px solid var(--ligne); border-radius: 12px; padding: 10px 12px; }

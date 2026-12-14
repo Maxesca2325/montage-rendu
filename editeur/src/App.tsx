@@ -18,6 +18,8 @@ import { Accueil } from "./Accueil";
 import { enregistrerProjet, lireProjet } from "./projets";
 import { compresserVideo, doitCompresser } from "./compression";
 import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, utiliserCode } from "./stockage";
+import { Effets } from "./Effets";
+import "./effets.css";
 
 const LIEN_RENDU = "https://github.com/Maxesca2325/montage-rendu/actions/workflows/rendu-projet.yml";
 const ECHELLE_MIN = 12;
@@ -282,7 +284,8 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
     }, sansHistorique);
 
   /** Ajoute un plan au moment de la tête de lecture (après le plan qu'elle touche). */
-  const ajouterPlan = (plan: Plan) => {
+  const ajouterPlan = (nouveau: Omit<Plan, "imagesCles" | "transition">) => {
+    const plan: Plan = { imagesCles: [], transition: { type: "coupe", duree: 0.4 }, ...nouveau };
     const debuts = debutsPlans(projet.plans);
     let position = projet.plans.length;
     for (let i = 0; i < projet.plans.length; i++) {
@@ -575,7 +578,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
                   className="carte-animation"
                   onClick={() => ajouterPlan({ id: id(), duree: 3, contenu: { type: "animation", animation: nom, reglages: {} } })}
                 >
-                  <MiniApercu projet={valide} plan={{ id: nom, duree: 3, contenu: { type: "animation", animation: nom, reglages: {} } }} />
+                  <MiniApercu projet={valide} plan={{ id: nom, duree: 3, contenu: { type: "animation", animation: nom, reglages: {} }, imagesCles: [], transition: { type: "coupe", duree: 0.4 } }} />
                   <strong>{ANIMATIONS[nom].libelle}</strong>
                 </button>
               ))}
@@ -593,7 +596,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
                   contenu:
                     type === "image"
                       ? { type: "image", src, noirEtBlanc: false, zoom: true }
-                      : { type: "video", src, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
+                      : { type: "video", src, vitesse: 1, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
                 })
               }
               ajouter={(src, type) =>
@@ -603,7 +606,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
                   contenu:
                     type === "image"
                       ? { type: "image", src, noirEtBlanc: false, zoom: true }
-                      : { type: "video", src, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
+                      : { type: "video", src, vitesse: 1, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
                 })
               }
             />
@@ -1123,6 +1126,7 @@ const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: 
           ) : null}
         </>
       )}
+      <Effets plan={plan} memoriser={memoriser} modifier={modifier} />
     </>
   );
 };
