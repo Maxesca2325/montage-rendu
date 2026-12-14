@@ -124,6 +124,50 @@ export const schemaImageCle = z.object({
   courbe: z.enum(COURBES_NOMS).default("standard"),
 });
 
+// Étape 15 : scène libre. L'IA compose sa propre animation avec des éléments
+// libres posés dans le plan, au lieu de choisir une animation du catalogue.
+// x et y : centre de l'élément, en % du cadre. largeur et hauteur : taille en
+// % du cadre. Pour une ligne ou une flèche, x et y sont le départ, x2 et y2
+// l'arrivée. Chaque élément a ses propres images clés : leurs x et y sont des
+// décalages en % ajoutés à la position de l'élément.
+export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image"] as const;
+export type TypeElementLibre = (typeof TYPES_ELEMENT_LIBRE)[number];
+
+export const schemaElementLibre = z.object({
+  id: z.string().min(1).max(60),
+  type: z.enum(TYPES_ELEMENT_LIBRE),
+  x: z.number().min(-100).max(200).default(50),
+  y: z.number().min(-100).max(200).default(50),
+  x2: z.number().min(-100).max(200).optional(),
+  y2: z.number().min(-100).max(200).optional(),
+  largeur: z.number().min(0.5).max(200).default(40),
+  hauteur: z.number().min(0.5).max(200).default(20),
+  couleur: couleurHex.default("#efeeea"),
+  // Texte de l'élément texte, ou légende libre pour les autres.
+  texte: z.string().max(300).default(""),
+  // Taille des lettres en px sur un cadre de 1080 de large.
+  tailleTexte: z.number().min(12).max(400).default(64),
+  gras: z.boolean().default(true),
+  // Épaisseur du trait d'une ligne ou d'une flèche, en px sur 1080 de large.
+  epaisseur: z.number().min(1).max(80).default(8),
+  // Coins arrondis d'un rectangle, en px sur 1080 de large.
+  rayon: z.number().min(0).max(300).default(0),
+  // Lien https de l'élément image.
+  src: lien.optional(),
+  // Ordre d'empilement : plus grand passe par-dessus.
+  ordre: z.number().int().min(-100).max(100).default(0),
+  imagesCles: z.array(schemaImageCle).max(50).default([]),
+});
+export type ElementLibre = z.infer<typeof schemaElementLibre>;
+
+export const schemaContenuSceneLibre = z.object({
+  type: z.literal("scene-libre"),
+  // Fond du plan : une des trois couleurs du projet.
+  fond: z.enum(FONDS_3D).default("sombre"),
+  elements: z.array(schemaElementLibre).min(1).max(120),
+});
+export type ContenuSceneLibre = z.infer<typeof schemaContenuSceneLibre>;
+
 export const TRANSITIONS = ["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"] as const;
 
 // Étape 11 : recadrage d'un plan vidéo ou image quand le format du projet ne colle
@@ -199,7 +243,7 @@ export type FondVert = z.infer<typeof schemaFondVert>;
 export const schemaPlan = z.object({
   id: z.string().min(1),
   duree,
-  contenu: z.discriminatedUnion("type", [contenuAnimation, contenuVideo, contenuImage, schemaContenu3D]),
+  contenu: z.discriminatedUnion("type", [contenuAnimation, contenuVideo, contenuImage, schemaContenu3D, schemaContenuSceneLibre]),
   // Mouvement du plan entier dans le temps. Vide : pas de mouvement.
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Transition d'entrée : le plan arrive par-dessus la fin du plan d'avant.

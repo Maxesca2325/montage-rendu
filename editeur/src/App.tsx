@@ -69,9 +69,11 @@ const nomPlan = (p: Plan) =>
     ? ANIMATIONS[p.contenu.animation].libelle
     : p.contenu.type === "3d"
       ? `3D ${FORMES_3D_CATALOGUE[p.contenu.forme].nom.toLowerCase()}`
-      : p.contenu.type === "image"
-        ? "Photo"
-        : "Vidéo";
+      : p.contenu.type === "scene-libre"
+        ? "Scène libre"
+        : p.contenu.type === "image"
+          ? "Photo"
+          : "Vidéo";
 
 // ---------------------------------------------------------------------------
 

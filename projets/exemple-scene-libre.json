@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "titre": "Exemple scène libre",
+  "format": "9:16",
+  "pack": "decryptage",
+  "couleurs": { "accent": "#1f3fe0", "clair": "#efeeea", "sombre": "#0b0d12" },
+  "plans": [
+    {
+      "id": "libre1",
+      "duree": 4,
+      "contenu": {
+        "type": "scene-libre",
+        "fond": "sombre",
+        "elements": [
+          { "id": "titre", "type": "texte", "x": 50, "y": 22, "largeur": 84, "texte": "Animation créée par l'IA", "tailleTexte": 72, "couleur": "#efeeea",
+            "imagesCles": [ { "t": 0, "y": 6, "opacite": 0, "courbe": "entree" }, { "t": 0.8, "y": 0, "opacite": 1 } ] },
+          { "id": "barre", "type": "rectangle", "x": 50, "y": 52, "largeur": 70, "hauteur": 3, "rayon": 12, "couleur": "#1f3fe0",
+            "imagesCles": [ { "t": 0.4, "echelle": 0, "courbe": "standard" }, { "t": 1.6, "echelle": 1 } ] },
+          { "id": "point", "type": "cercle", "x": 18, "y": 68, "largeur": 12, "hauteur": 7, "couleur": "#e0a31f",
+            "imagesCles": [ { "t": 0.8, "x": 0, "y": 0 }, { "t": 2.8, "x": 64, "y": -10, "rotation": 180, "courbe": "standard" } ] },
+          { "id": "fleche", "type": "fleche", "x": 20, "y": 84, "x2": 78, "y2": 84, "epaisseur": 10, "couleur": "#efeeea",
+            "imagesCles": [ { "t": 1.2, "opacite": 0 }, { "t": 2, "opacite": 1, "courbe": "entree" } ] }
+        ]
+      }
+    }
+  ],
+  "calques": []
+}

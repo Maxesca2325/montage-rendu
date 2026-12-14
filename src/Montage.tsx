@@ -18,6 +18,7 @@ import { CameraMotionBlur } from "@remotion/motion-blur";
 import { ANIMATIONS, TEXTE } from "./animations";
 import { FPS, type Calque, type Contenu3D, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
 import { filtreLut, masqueCss, matriceFondVert } from "./effetsAvances";
+import { SceneLibre } from "./SceneLibre";
 
 // Transforme un projet (le fichier JSON) en vidéo Remotion.
 // Les plans s'enchaînent sur la piste principale ; les calques se posent par-dessus.
@@ -27,7 +28,7 @@ const images = (secondes: number) => Math.max(1, Math.round(secondes * FPS));
 const Media: React.FC<{ plan: Plan; couleurs: Couleurs }> = ({ plan, couleurs }) => {
   const frame = useCurrentFrame();
   const c = plan.contenu;
-  if (c.type === "animation" || c.type === "3d") return null;
+  if (c.type === "animation" || c.type === "3d" || c.type === "scene-libre") return null;
   const zoom = c.zoom ? interpolate(frame, [0, images(plan.duree)], [1, 1.08]) : 1;
   // Étape 11 : recadrage. Sans réglage, plein cadre centré comme avant.
   // x et y décalent le sujet par rapport au centre, en %.
@@ -262,6 +263,9 @@ const PlanVue: React.FC<{ plan: Plan; couleurs: Couleurs }> = ({ plan, couleurs 
   const c = plan.contenu;
   if (c.type === "3d") {
     return <Plan3DLazy contenu={c} couleurs={couleurs} dureeImages={images(plan.duree)} />;
+  }
+  if (c.type === "scene-libre") {
+    return <SceneLibre contenu={c} couleurs={couleurs} duree={plan.duree} />;
   }
   if (c.type === "animation") {
     const { Composant } = ANIMATIONS[c.animation];
