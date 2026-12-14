@@ -120,7 +120,7 @@ a { color: var(--accent-2); }
 .clip + .clip { box-shadow: -1px 0 0 var(--surface); }
 .clip.image, .clip.video { background: var(--media); }
 .clip-images { display: flex; height: 100%; gap: 1px; opacity: 0.95; pointer-events: none; }
-.clip-images > div { flex: 0 0 auto; }
+.clip-images > div { flex: 1 1 0; }
 .clip-nom {
   position: absolute; left: 6px; bottom: 4px; right: 6px; font-size: 10px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
@@ -168,7 +168,7 @@ a { color: var(--accent-2); }
   justify-content: center; animation: fondu 0.15s ease-out;
 }
 .feuille {
-  width: 100%; max-width: 820px; max-height: 72dvh; background: var(--surface); border-radius: 18px 18px 0 0;
+  width: 100%; max-width: 820px; max-height: 58dvh; background: var(--surface); border-radius: 18px 18px 0 0;
   display: flex; flex-direction: column; box-shadow: 0 -20px 40px rgba(0, 0, 0, 0.5); animation: glisse 0.22s ease-out;
   -webkit-user-select: text; user-select: text;
 }
