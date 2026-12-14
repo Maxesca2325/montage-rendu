@@ -5,6 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
 import { COURBES } from "../src/regles";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
+import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
 import { arriveeTrait, clipRevelation, elementsTries, longueurTrace, progression, texteCompteur, unitesVisibles, valeursElement } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
@@ -265,7 +266,15 @@ export async function rendreApercuPng(
   <text x="12" y="19" font-family="sans-serif" font-size="12" fill="#ffffff">${esc(projet.titre.slice(0, 28))} | ${instant.toFixed(2)}s | Plan ${planIndex + 1}/${projet.plans.length}</text>
 </svg>`;
 
-  const resvg = new Resvg(svg, { fitTo: { mode: "width", value: w } });
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: "width", value: w },
+    font: {
+      fontBuffers: [Buffer.from(POLICE_NORMALE, "base64"), Buffer.from(POLICE_GRASSE, "base64")],
+      loadSystemFonts: false,
+      defaultFontFamily: "Liberation Sans",
+      sansSerifFamily: "Liberation Sans",
+    },
+  });
   const png = Buffer.from(resvg.render().asPng());
 
   return {
