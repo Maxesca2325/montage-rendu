@@ -284,8 +284,8 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
     }, sansHistorique);
 
   /** Ajoute un plan au moment de la tête de lecture (après le plan qu'elle touche). */
-  const ajouterPlan = (nouveau: Omit<Plan, "imagesCles" | "transition">) => {
-    const plan: Plan = { imagesCles: [], transition: { type: "coupe", duree: 0.4 }, ...nouveau };
+  const ajouterPlan = (nouveau: Omit<Plan, "imagesCles" | "transition" | "flouMouvement">) => {
+    const plan: Plan = { imagesCles: [], transition: { type: "coupe", duree: 0.4 }, flouMouvement: false, ...nouveau };
     const debuts = debutsPlans(projet.plans);
     let position = projet.plans.length;
     for (let i = 0; i < projet.plans.length; i++) {
@@ -578,7 +578,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId,
                   className="carte-animation"
                   onClick={() => ajouterPlan({ id: id(), duree: 3, contenu: { type: "animation", animation: nom, reglages: {} } })}
                 >
-                  <MiniApercu projet={valide} plan={{ id: nom, duree: 3, contenu: { type: "animation", animation: nom, reglages: {} }, imagesCles: [], transition: { type: "coupe", duree: 0.4 } }} />
+                  <MiniApercu projet={valide} plan={{ id: nom, duree: 3, contenu: { type: "animation", animation: nom, reglages: {} }, imagesCles: [], transition: { type: "coupe", duree: 0.4 }, flouMouvement: false }} />
                   <strong>{ANIMATIONS[nom].libelle}</strong>
                 </button>
               ))}

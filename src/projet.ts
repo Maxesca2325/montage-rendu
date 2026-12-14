@@ -89,6 +89,8 @@ export const schemaPlan = z.object({
   transition: z
     .object({ type: z.enum(TRANSITIONS).default("coupe"), duree: z.number().min(0).max(2).default(0.4) })
     .default({ type: "coupe", duree: 0.4 }),
+  // Flou de mouvement : le mouvement laisse une traînée comme une vraie caméra (rendu plus lent).
+  flouMouvement: z.boolean().default(false),
   // Réglages de couleur : 1 = neutre ; température de -1 (froid) à 1 (chaud).
   couleur: z
     .object({

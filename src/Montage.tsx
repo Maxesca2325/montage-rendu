@@ -10,6 +10,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { CameraMotionBlur } from "@remotion/motion-blur";
 import { ANIMATIONS, TEXTE } from "./animations";
 import { FPS, type Calque, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
 
@@ -112,7 +113,13 @@ const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNod
   return (
     <AbsoluteFill style={{ opacity: e.opacite * v.opacite, transform: `translate(${e.x}%, ${e.y}%) scale(${e.echelle})` }}>
       <AbsoluteFill style={{ transform: `translate(${v.x}%, ${v.y}%) scale(${v.echelle}) rotate(${v.rotation}deg)`, filter }}>
-        {children}
+        {plan.flouMouvement ? (
+          <CameraMotionBlur shutterAngle={180} samples={6}>
+            {children}
+          </CameraMotionBlur>
+        ) : (
+          children
+        )}
         {temperature !== 0 ? (
           <AbsoluteFill style={{ background: temperature > 0 ? "#ff8a2a" : "#2a7bff", mixBlendMode: "soft-light", opacity: Math.abs(temperature) * 0.5 }} />
         ) : null}

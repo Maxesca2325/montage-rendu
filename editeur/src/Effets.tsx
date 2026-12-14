@@ -113,6 +113,18 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
         </div>
       ) : null}
 
+      <label className="coche">
+        <input
+          type="checkbox"
+          checked={plan.flouMouvement}
+          onChange={(e) => {
+            memoriser();
+            modifier((p) => void (p.flouMouvement = e.target.checked));
+          }}
+        />
+        Flou de mouvement (le rendu de ce plan prend plus de temps)
+      </label>
+
       <h3 className="titre-section">Couleur</h3>
       {(
         [
