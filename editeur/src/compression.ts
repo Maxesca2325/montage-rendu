@@ -22,7 +22,9 @@ export const compresserVideo = async (fichier: File, progression: (part: number)
   const duree = await entree.computeDuration();
   if (!(duree > 0)) throw new Error("Impossible de lire la durée de cette vidéo.");
 
-  const debit = Math.min(DEBIT_MAX, Math.floor((CIBLE_OCTETS * 8) / duree) - DEBIT_SON);
+  // Jamais au-dessus de 85 % du débit d'origine : la vidéo doit toujours rapetisser.
+  const debitSource = Math.floor((fichier.size * 8) / duree) - DEBIT_SON;
+  const debit = Math.min(DEBIT_MAX, Math.floor(debitSource * 0.85), Math.floor((CIBLE_OCTETS * 8) / duree) - DEBIT_SON);
   if (debit < DEBIT_MIN) {
     throw new Error(
       `Cette vidéo dure ${Math.round(duree)} s : même compressée, elle dépasse 50 Mo. Coupe-la en morceaux de 4 minutes au plus.`,
