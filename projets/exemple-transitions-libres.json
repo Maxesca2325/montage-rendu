@@ -1,0 +1,708 @@
+{
+  "titre": "Exemple transitions libres",
+  "format": "9:16",
+  "version": 1,
+  "pack": "decryptage",
+  "couleurs": {
+    "accent": "#1f3fe0",
+    "clair": "#efeeea",
+    "sombre": "#0b0d12"
+  },
+  "calques": [],
+  "plans": [
+    {
+      "id": "avant",
+      "duree": 3,
+      "contenu": {
+        "type": "scene-libre",
+        "fond": "sombre",
+        "elements": [
+          {
+            "id": "avant-titre",
+            "type": "texte",
+            "x": 50,
+            "y": 42,
+            "largeur": 88,
+            "hauteur": 18,
+            "couleur": "#efeeea",
+            "texte": "Le plan d'avant",
+            "tailleTexte": 76,
+            "ordre": 2,
+            "imagesCles": [
+              {
+                "t": 0,
+                "y": 5,
+                "opacite": 0
+              },
+              {
+                "t": 0.7,
+                "y": 0,
+                "opacite": 1
+              }
+            ]
+          },
+          {
+            "id": "avant-forme",
+            "type": "cercle",
+            "x": 50,
+            "y": 68,
+            "largeur": 34,
+            "hauteur": 19,
+            "couleur": "#1f3fe0",
+            "ordre": 1,
+            "imagesCles": [
+              {
+                "t": 0,
+                "echelle": 0.7,
+                "opacite": 0.4
+              },
+              {
+                "t": 3,
+                "echelle": 1.15,
+                "opacite": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "carte",
+      "duree": 3,
+      "contenu": {
+        "type": "scene-libre",
+        "fond": "clair",
+        "elements": [
+          {
+            "id": "carte-titre",
+            "type": "texte",
+            "x": 50,
+            "y": 42,
+            "largeur": 88,
+            "hauteur": 18,
+            "couleur": "#0b0d12",
+            "texte": "La carte se révèle",
+            "tailleTexte": 76,
+            "ordre": 2,
+            "imagesCles": [
+              {
+                "t": 0,
+                "y": 5,
+                "opacite": 0
+              },
+              {
+                "t": 0.7,
+                "y": 0,
+                "opacite": 1
+              }
+            ]
+          },
+          {
+            "id": "carte-forme",
+            "type": "cercle",
+            "x": 50,
+            "y": 68,
+            "largeur": 34,
+            "hauteur": 19,
+            "couleur": "#1f3fe0",
+            "ordre": 1,
+            "imagesCles": [
+              {
+                "t": 0,
+                "echelle": 0.7,
+                "opacite": 0.4
+              },
+              {
+                "t": 3,
+                "echelle": 1.15,
+                "opacite": 1
+              }
+            ]
+          }
+        ]
+      },
+      "transition": {
+        "type": "libre",
+        "duree": 1.2,
+        "libre": {
+          "nom": "Cercle qui révèle la carte",
+          "entree": [
+            {
+              "t": 0,
+              "x": 0,
+              "y": 0,
+              "echelle": 1.06,
+              "rotation": 0,
+              "opacite": 1,
+              "courbe": "standard"
+            },
+            {
+              "t": 1.2,
+              "x": 0,
+              "y": 0,
+              "echelle": 1,
+              "rotation": 0,
+              "opacite": 1,
+              "courbe": "standard"
+            }
+          ],
+          "sortie": [
+            {
+              "t": 0,
+              "x": 0,
+              "y": 0,
+              "echelle": 1,
+              "rotation": 0,
+              "opacite": 1,
+              "courbe": "standard"
+            },
+            {
+              "t": 1.2,
+              "x": 0,
+              "y": 0,
+              "echelle": 1.04,
+              "rotation": 0,
+              "opacite": 0.9,
+              "courbe": "standard"
+            }
+          ],
+          "masqueEntree": {
+            "points": [
+              {
+                "x": 52,
+                "y": 50
+              },
+              {
+                "x": 51.8,
+                "y": 50.8
+              },
+              {
+                "x": 51.4,
+                "y": 51.4
+              },
+              {
+                "x": 50.8,
+                "y": 51.8
+              },
+              {
+                "x": 50,
+                "y": 52
+              },
+              {
+                "x": 49.2,
+                "y": 51.8
+              },
+              {
+                "x": 48.6,
+                "y": 51.4
+              },
+              {
+                "x": 48.2,
+                "y": 50.8
+              },
+              {
+                "x": 48,
+                "y": 50
+              },
+              {
+                "x": 48.2,
+                "y": 49.2
+              },
+              {
+                "x": 48.6,
+                "y": 48.6
+              },
+              {
+                "x": 49.2,
+                "y": 48.2
+              },
+              {
+                "x": 50,
+                "y": 48
+              },
+              {
+                "x": 50.8,
+                "y": 48.2
+              },
+              {
+                "x": 51.4,
+                "y": 48.6
+              },
+              {
+                "x": 51.8,
+                "y": 49.2
+              }
+            ],
+            "inverser": false,
+            "douceur": 18,
+            "imagesCles": [
+              {
+                "t": 0,
+                "points": [
+                  {
+                    "x": 52,
+                    "y": 50
+                  },
+                  {
+                    "x": 51.8,
+                    "y": 50.8
+                  },
+                  {
+                    "x": 51.4,
+                    "y": 51.4
+                  },
+                  {
+                    "x": 50.8,
+                    "y": 51.8
+                  },
+                  {
+                    "x": 50,
+                    "y": 52
+                  },
+                  {
+                    "x": 49.2,
+                    "y": 51.8
+                  },
+                  {
+                    "x": 48.6,
+                    "y": 51.4
+                  },
+                  {
+                    "x": 48.2,
+                    "y": 50.8
+                  },
+                  {
+                    "x": 48,
+                    "y": 50
+                  },
+                  {
+                    "x": 48.2,
+                    "y": 49.2
+                  },
+                  {
+                    "x": 48.6,
+                    "y": 48.6
+                  },
+                  {
+                    "x": 49.2,
+                    "y": 48.2
+                  },
+                  {
+                    "x": 50,
+                    "y": 48
+                  },
+                  {
+                    "x": 50.8,
+                    "y": 48.2
+                  },
+                  {
+                    "x": 51.4,
+                    "y": 48.6
+                  },
+                  {
+                    "x": 51.8,
+                    "y": 49.2
+                  }
+                ],
+                "courbe": "standard"
+              },
+              {
+                "t": 1.02,
+                "points": [
+                  {
+                    "x": 108,
+                    "y": 50
+                  },
+                  {
+                    "x": 103.6,
+                    "y": 72.2
+                  },
+                  {
+                    "x": 91,
+                    "y": 91
+                  },
+                  {
+                    "x": 72.2,
+                    "y": 103.6
+                  },
+                  {
+                    "x": 50,
+                    "y": 108
+                  },
+                  {
+                    "x": 27.8,
+                    "y": 103.6
+                  },
+                  {
+                    "x": 9,
+                    "y": 91
+                  },
+                  {
+                    "x": -3.6,
+                    "y": 72.2
+                  },
+                  {
+                    "x": -8,
+                    "y": 50
+                  },
+                  {
+                    "x": -3.6,
+                    "y": 27.8
+                  },
+                  {
+                    "x": 9,
+                    "y": 9
+                  },
+                  {
+                    "x": 27.8,
+                    "y": -3.6
+                  },
+                  {
+                    "x": 50,
+                    "y": -8
+                  },
+                  {
+                    "x": 72.2,
+                    "y": -3.6
+                  },
+                  {
+                    "x": 91,
+                    "y": 9
+                  },
+                  {
+                    "x": 103.6,
+                    "y": 27.8
+                  }
+                ],
+                "courbe": "standard"
+              },
+              {
+                "t": 1.2,
+                "points": [
+                  {
+                    "x": -10,
+                    "y": -10
+                  },
+                  {
+                    "x": 110,
+                    "y": -10
+                  },
+                  {
+                    "x": 110,
+                    "y": 110
+                  },
+                  {
+                    "x": -10,
+                    "y": 110
+                  }
+                ],
+                "courbe": "standard"
+              }
+            ]
+          },
+          "elements": [
+            {
+              "id": "anneau-ouverture",
+              "type": "cercle",
+              "x": 50,
+              "y": 50,
+              "largeur": 16,
+              "hauteur": 9,
+              "couleur": "#1f3fe0",
+              "texte": "",
+              "tailleTexte": 64,
+              "gras": true,
+              "epaisseur": 8,
+              "rayon": 0,
+              "debutSource": 0,
+              "vitesse": 1,
+              "volume": 0,
+              "points": [],
+              "texteMode": "aucun",
+              "texteDebut": 0,
+              "textePas": 0.06,
+              "ordre": 5,
+              "profondeur": 0,
+              "expressions": [],
+              "imagesCles": [
+                {
+                  "t": 0,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 0.4,
+                  "rotation": 0,
+                  "opacite": 0.9,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 1.02,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 8,
+                  "rotation": 0,
+                  "opacite": 0,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 1.2,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 9,
+                  "rotation": 0,
+                  "opacite": 0,
+                  "courbe": "standard"
+                }
+              ],
+              "enfants": []
+            },
+            {
+              "id": "texte-passage",
+              "type": "texte",
+              "x": 50,
+              "y": 86,
+              "largeur": 84,
+              "hauteur": 10,
+              "couleur": "#efeeea",
+              "texte": "On zoome sur la carte",
+              "tailleTexte": 54,
+              "gras": true,
+              "texteMode": "mot",
+              "texteDebut": 0.25,
+              "textePas": 0.16,
+              "ordre": 6,
+              "imagesCles": [
+                {
+                  "t": 0,
+                  "y": 4,
+                  "opacite": 0
+                },
+                {
+                  "t": 0.6,
+                  "y": 0,
+                  "opacite": 1
+                },
+                {
+                  "t": 1.2,
+                  "y": 0,
+                  "opacite": 0
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "chiffre",
+      "duree": 3,
+      "contenu": {
+        "type": "scene-libre",
+        "fond": "sombre",
+        "elements": [
+          {
+            "id": "chiffre-titre",
+            "type": "texte",
+            "x": 50,
+            "y": 42,
+            "largeur": 88,
+            "hauteur": 18,
+            "couleur": "#efeeea",
+            "texte": "Le chiffre qui compte",
+            "tailleTexte": 76,
+            "ordre": 2,
+            "imagesCles": [
+              {
+                "t": 0,
+                "y": 5,
+                "opacite": 0
+              },
+              {
+                "t": 0.7,
+                "y": 0,
+                "opacite": 1
+              }
+            ]
+          },
+          {
+            "id": "chiffre-forme",
+            "type": "cercle",
+            "x": 50,
+            "y": 68,
+            "largeur": 34,
+            "hauteur": 19,
+            "couleur": "#1f3fe0",
+            "ordre": 1,
+            "imagesCles": [
+              {
+                "t": 0,
+                "echelle": 0.7,
+                "opacite": 0.4
+              },
+              {
+                "t": 3,
+                "echelle": 1.15,
+                "opacite": 1
+              }
+            ]
+          }
+        ]
+      },
+      "transition": {
+        "type": "libre",
+        "duree": 1.4,
+        "libre": {
+          "nom": "Zoom et flèche vers le chiffre",
+          "entree": [
+            {
+              "t": 0,
+              "x": 8,
+              "echelle": 1.3,
+              "opacite": 0
+            },
+            {
+              "t": 0.8,
+              "x": 0,
+              "echelle": 1.1,
+              "opacite": 1
+            },
+            {
+              "t": 1.4
+            }
+          ],
+          "sortie": [
+            {
+              "t": 0
+            },
+            {
+              "t": 0.8,
+              "echelle": 1.5,
+              "opacite": 1
+            },
+            {
+              "t": 1.4,
+              "echelle": 1.9,
+              "opacite": 0
+            }
+          ],
+          "elements": [
+            {
+              "id": "fleche-regard",
+              "type": "fleche",
+              "x": 18,
+              "y": 72,
+              "x2": 78,
+              "y2": 38,
+              "largeur": 60,
+              "hauteur": 34,
+              "couleur": "#1f3fe0",
+              "texte": "",
+              "tailleTexte": 64,
+              "gras": true,
+              "epaisseur": 14,
+              "rayon": 0,
+              "debutSource": 0,
+              "vitesse": 1,
+              "volume": 0,
+              "points": [],
+              "dessin": {
+                "debut": 0,
+                "duree": 0.77,
+                "courbe": "standard"
+              },
+              "texteMode": "aucun",
+              "texteDebut": 0,
+              "textePas": 0.06,
+              "ordre": 5,
+              "profondeur": 0,
+              "expressions": [],
+              "imagesCles": [
+                {
+                  "t": 0,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 1,
+                  "rotation": 0,
+                  "opacite": 1,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 1.1199999999999999,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 1,
+                  "rotation": 0,
+                  "opacite": 1,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 1.4,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 1,
+                  "rotation": 0,
+                  "opacite": 0,
+                  "courbe": "standard"
+                }
+              ],
+              "enfants": []
+            },
+            {
+              "id": "texte-regard",
+              "type": "texte",
+              "x": 50,
+              "y": 84,
+              "largeur": 84,
+              "hauteur": 10,
+              "couleur": "#efeeea",
+              "texte": "Le chiffre qui compte",
+              "tailleTexte": 58,
+              "gras": true,
+              "epaisseur": 8,
+              "rayon": 0,
+              "debutSource": 0,
+              "vitesse": 1,
+              "volume": 0,
+              "points": [],
+              "texteMode": "mot",
+              "texteDebut": 0.27999999999999997,
+              "textePas": 0.18,
+              "ordre": 6,
+              "profondeur": 0,
+              "expressions": [],
+              "imagesCles": [
+                {
+                  "t": 0,
+                  "x": 0,
+                  "y": 4,
+                  "echelle": 1,
+                  "rotation": 0,
+                  "opacite": 0,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 0.7,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 1,
+                  "rotation": 0,
+                  "opacite": 1,
+                  "courbe": "standard"
+                },
+                {
+                  "t": 1.4,
+                  "x": 0,
+                  "y": 0,
+                  "echelle": 1,
+                  "rotation": 0,
+                  "opacite": 0,
+                  "courbe": "standard"
+                }
+              ],
+              "enfants": []
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

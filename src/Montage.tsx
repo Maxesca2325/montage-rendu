@@ -16,9 +16,11 @@ import {
 } from "remotion";
 import { CameraMotionBlur } from "@remotion/motion-blur";
 import { ANIMATIONS, TEXTE } from "./animations";
-import { FPS, type Calque, type Contenu3D, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
+import { FPS, type Calque, type Contenu3D, type Couleurs, type ImageCle, type Plan, type Projet, type TransitionLibre } from "./projet";
 import { filtreLut, masqueCss, matriceFondVert } from "./effetsAvances";
 import { SceneLibre } from "./SceneLibre";
+import { masqueCssUrl } from "./sceneLibreLogique";
+import { pointsMasqueTransition, valeursTransitionLibre } from "./transitionLibre";
 
 // Transforme un projet (le fichier JSON) en vidéo Remotion.
 // Les plans s'enchaînent sur la piste principale ; les calques se posent par-dessus.
@@ -124,7 +126,7 @@ const pick = (k: ImageCle) => ({ x: k.x, y: k.y, echelle: k.echelle, rotation: k
 /** Entrée du plan selon sa transition, sur « avance » images. */
 const entree = (plan: Plan, frame: number, avance: number) => {
   const tr = plan.transition;
-  if (tr.type === "coupe" || avance <= 0) return { opacite: 1, x: 0, y: 0, echelle: 1, flash: 0 };
+  if (tr.type === "coupe" || tr.type === "libre" || avance <= 0) return { opacite: 1, x: 0, y: 0, echelle: 1, flash: 0 };
   const p = Easing.bezier(0.2, 0, 0, 1)(Math.min(1, Math.max(0, frame / avance)));
   switch (tr.type) {
     case "fondu":
@@ -156,7 +158,9 @@ const filtreCouleur = (plan: Plan) => {
 
 /** Le plan avec ses images clés, sa transition d'entrée et sa couleur. Le flou de mouvement
  *  entoure tout le plan habillé, pour que le mouvement lui-même laisse une traînée. */
-const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNode }> = (props) =>
+type SortieLibre = { libre: TransitionLibre; avance: number; dureeImages: number };
+
+const Habillage: React.FC<{ plan: Plan; avance: number; sortie?: SortieLibre; children: React.ReactNode }> = (props) =>
   props.plan.flouMouvement ? (
     <CameraMotionBlur shutterAngle={180} samples={6}>
       <HabillageSimple {...props} />
@@ -165,8 +169,9 @@ const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNod
     <HabillageSimple {...props} />
   );
 
-const HabillageSimple: React.FC<{ plan: Plan; avance: number; children: React.ReactNode }> = ({ plan, avance, children }) => {
+const HabillageSimple: React.FC<{ plan: Plan; avance: number; sortie?: SortieLibre; children: React.ReactNode }> = ({ plan, avance, sortie, children }) => {
   const frame = useCurrentFrame();
+  const { width, height } = useVideoConfig();
   // Les images clés comptent depuis l'apparition du plan.
   const v = valeursImagesCles(plan.imagesCles, frame / FPS);
   const e = entree(plan, frame, avance);
@@ -179,6 +184,48 @@ const HabillageSimple: React.FC<{ plan: Plan; avance: number; children: React.Re
     .filter(Boolean)
     .join(" ");
   const masque = plan.masque ? masqueCss(plan.masque) : undefined;
+  // Étape 30 : transition libre. Le plan qui entre joue sa composition
+  // pendant les images d'avance, le plan qui sort joue la sortie de la
+  // transition du plan suivant pendant ses dernières images. Même calcul
+  // pur que l'aperçu serveur, donc même image partout.
+  const libreEntree = plan.transition.type === "libre" ? plan.transition.libre : undefined;
+  const tEntree = avance > 0 && frame < avance ? frame / FPS : undefined;
+  const valeursEntree =
+    libreEntree && tEntree !== undefined ? valeursTransitionLibre(libreEntree, tEntree).entree : undefined;
+  const debutSortie = sortie ? sortie.dureeImages - sortie.avance : 0;
+  const tSortie = sortie && frame >= debutSortie ? (frame - debutSortie) / FPS : undefined;
+  const valeursSortie =
+    sortie && tSortie !== undefined ? valeursTransitionLibre(sortie.libre, tSortie).sortie : undefined;
+  const masqueTransition =
+    libreEntree && tEntree !== undefined && libreEntree.masqueEntree
+      ? { points: pointsMasqueTransition(libreEntree.masqueEntree, tEntree)!, inverser: libreEntree.masqueEntree.inverser, douceur: libreEntree.masqueEntree.douceur }
+      : sortie && tSortie !== undefined && sortie.libre.masqueSortie
+        ? { points: pointsMasqueTransition(sortie.libre.masqueSortie, tSortie)!, inverser: sortie.libre.masqueSortie.inverser, douceur: sortie.libre.masqueSortie.douceur }
+        : undefined;
+  const urlMasqueTransition = masqueTransition
+    ? masqueCssUrl(masqueTransition, width, height, width / 1080)
+    : undefined;
+  const styleMasqueTransition: React.CSSProperties = urlMasqueTransition
+    ? {
+        maskImage: urlMasqueTransition,
+        WebkitMaskImage: urlMasqueTransition,
+        maskSize: "100% 100%",
+        WebkitMaskSize: "100% 100%",
+        maskRepeat: "no-repeat",
+        WebkitMaskRepeat: "no-repeat",
+      }
+    : {};
+  const opaciteLibre = (valeursEntree?.opacite ?? 1) * (valeursSortie?.opacite ?? 1);
+  const transformLibre = [
+    valeursEntree
+      ? `translate(${valeursEntree.x}%, ${valeursEntree.y}%) scale(${valeursEntree.echelle}) rotate(${valeursEntree.rotation}deg)`
+      : "",
+    valeursSortie
+      ? `translate(${valeursSortie.x}%, ${valeursSortie.y}%) scale(${valeursSortie.echelle}) rotate(${valeursSortie.rotation}deg)`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const styleMasque: React.CSSProperties = masque
     ? {
         maskImage: masque.image,
@@ -192,7 +239,13 @@ const HabillageSimple: React.FC<{ plan: Plan; avance: number; children: React.Re
       }
     : {};
   return (
-    <AbsoluteFill style={{ opacity: e.opacite * v.opacite, transform: `translate(${e.x}%, ${e.y}%) scale(${e.echelle})` }}>
+    <AbsoluteFill
+      style={{
+        opacity: e.opacite * v.opacite * opaciteLibre,
+        transform: `translate(${e.x}%, ${e.y}%) scale(${e.echelle}) ${transformLibre}`,
+        ...styleMasqueTransition,
+      }}
+    >
       {plan.fondVert ? (
         <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
           <defs>
@@ -350,15 +403,46 @@ export const Montage: React.FC<{ projet: Projet }> = ({ projet }) => {
     const entreeSeule = i === 0 && plan.transition.type !== "coupe" ? Math.min(voulue, images(plan.duree) - 1) : 0;
     return { plan, debut: d - Math.max(0, avance), avance: Math.max(0, avance) + entreeSeule, duree: images(plan.duree) + Math.max(0, avance) };
   });
+  // Étape 30 : la sortie libre d'un plan est portée par la transition du
+  // plan suivant. Son avance est celle du plan suivant, bornée pareil.
+  const sorties: (SortieLibre | undefined)[] = plans.map((entreePlan, i) => {
+    const suivant = plans[i + 1];
+    if (!suivant || suivant.plan.transition.type !== "libre" || !suivant.plan.transition.libre) return undefined;
+    if (suivant.avance <= 0) return undefined;
+    return { libre: suivant.plan.transition.libre, avance: suivant.avance, dureeImages: entreePlan.duree };
+  });
   return (
     <AbsoluteFill style={{ backgroundColor: projet.couleurs.sombre }}>
-      {plans.map(({ plan, debut: d, avance, duree }) => (
+      {plans.map(({ plan, debut: d, avance, duree }, i) => (
         <Sequence key={plan.id} from={d} durationInFrames={duree} name={plan.id}>
-          <Habillage plan={plan} avance={avance}>
+          <Habillage plan={plan} avance={avance} sortie={sorties[i]}>
             <PlanVue plan={plan} couleurs={projet.couleurs} />
           </Habillage>
         </Sequence>
       ))}
+      {/* Étape 30 : éléments libres de la transition, par-dessus les deux
+          plans pendant le chevauchement seulement, fond transparent. Le
+          temps de la scène part au début du passage, comme les images
+          clés de la composition. */}
+      {plans.map(({ plan, debut: d, avance }) =>
+        plan.transition.type === "libre" && plan.transition.libre && avance > 0 && plan.transition.libre.elements.length ? (
+          <Sequence key={`transition-${plan.id}`} from={d} durationInFrames={avance} name={`transition ${plan.id}`}>
+            <SceneLibre
+              contenu={{
+                type: "scene-libre",
+                fond: "sombre",
+                elements: plan.transition.libre.elements,
+                camera: plan.transition.libre.camera,
+                pistesSuivi: [],
+                pistesAudio: [],
+              }}
+              couleurs={projet.couleurs}
+              duree={avance / FPS}
+              fondTransparent
+            />
+          </Sequence>
+        ) : null,
+      )}
       {projet.calques.map((calque) => (
         <Sequence key={calque.id} from={images(calque.debut)} durationInFrames={images(calque.duree)} name={calque.id}>
           {calque.type === "sous-titre" ? <SousTitre texte={calque.texte} /> : <Son calque={calque} />}

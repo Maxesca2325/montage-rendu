@@ -269,10 +269,13 @@ const ElementVue: React.FC<{ plat: ElementAplati; t: number; prefixe: string; du
   return dessin;
 };
 
-export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleurs; duree: number }> = ({
+// Étape 30 : fondTransparent sert aux éléments d'une transition libre,
+// posés par-dessus les deux plans sans couvrir le passage.
+export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleurs; duree: number; fondTransparent?: boolean }> = ({
   contenu,
   couleurs,
   duree,
+  fondTransparent = false,
 }) => {
   const frame = useCurrentFrame();
   const t = frame / FPS;
@@ -317,7 +320,7 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
       ) : null}
       <AbsoluteFill
         style={{
-          backgroundColor: couleurs[contenu.fond],
+          backgroundColor: fondTransparent ? "transparent" : couleurs[contenu.fond],
           filter: etalonnageCouleurActif(etalonnageScene)
             ? `url(#${prefixe}-etalonnage-scene)`
             : undefined,

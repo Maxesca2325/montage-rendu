@@ -18,6 +18,9 @@ import {
   schemaMasque,
   schemaPisteAudio,
   schemaPisteSuivi,
+  schemaTransition,
+  schemaTransitionLibre,
+  TRANSITIONS,
   schemaVideoFond,
   verifierProjet,
   type Calque,
@@ -53,6 +56,12 @@ import { rendreApercuPng } from "./apercu";
 import { imagesClesDepuisPiste } from "../src/suiviMouvement";
 import { masqueLibreDepuisContours } from "../src/rotoscopie";
 import { FORCE_AUDIO_DEFAUT, piloteAudioDefaut } from "../src/audioPilote";
+import {
+  COMPOSITIONS_TRANSITION,
+  chevauchementTransition,
+  etirerTransitionLibre,
+  transitionLibrePrete,
+} from "../src/transitionLibre";
 import { ErreurRendu, lancerRendu, statutRendu } from "./rendu";
 
 // Étapes 23 et 24 : compte les éléments qui portent un masque, une
@@ -198,7 +207,7 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
     { name: "studio-montage", version: "1.0.0" },
     {
       instructions:
-        "Studio de montage vidéo de Max. Règle absolue : avant de créer une vidéo avec create_video, appelle brief_questions et pose à Max toutes les questions manquantes (ne jamais inventer de brief ni partir d'un exemple tout fait). Vérifie toujours le projet avec check_video et regarde au moins un aperçu avec render_frame avant export_video. Pour une animation sur mesure, compose une scène libre avec add_free_scene : éléments texte, rectangle, cercle, ligne, fleche, image, trace, compteur et groupe, chacun avec ses images clés. Un élément peut suivre un autre avec parent, et un groupe précompose plusieurs éléments animables d'un bloc. Une caméra de scène peut zoomer, se déplacer et tourner sur toute la scène avec ses images clés, et la profondeur de chaque élément règle la parallaxe : premier plan plus fort, fond plus faible, titre collé à l'écran. Un élément particules émet poussière, étincelles, pluie ou neige, réglable et déterministe par graine, et chaque élément peut porter une lueur et une ombre portée. Un masque polygone animé point par point découpe un élément ou tout un groupe, avec inversion et bord doux, et une déformation simple incline, met en perspective, étire ou courbe un texte. Un flou de mouvement directionnel suit la vitesse réelle des éléments rapides, et un étalonnage simple règle contraste, saturation, température, teinte, niveaux, grain et vignettage, au niveau scène ou élément, animable par images clés. Des expressions simples en liste fermée, aucun code libre, lient les éléments entre eux : suivre avec retard et amorti, regarder une cible, osciller, boucler ses images clés, lier une propriété ou un compteur à la progression du plan, copier les images clés d'un autre élément avec un décalage. Un élément peut aussi se coller à un point qui bouge dans une vraie vidéo : videoFond pose la vidéo derrière la scène, track_motion désigne le plan, l'élément et le point de départ, et l'analyse gratuite par corrélation se lance dans le navigateur du téléphone de Maxime, car le serveur ne décode pas la vidéo. Des ressorts et une physique simple font tomber et rebondir un élément, ou arriver une carte en ressort qui dépasse sa place puis se pose, avec raideur, amortissement, masse, gravité, sol et délai réglables et déterministes. Pour détourer une personne ou un objet devant un fond, une carte ou des particules, cutout_subject désigne ou pose le sujet image ou vidéo dans une scène libre : le détourage gratuit tourne dans le navigateur du téléphone de Maxime, modèle libre MediaPipe pour une personne, fond uni pour un objet, masque animé à la main sinon, et le contour devient le masque libre animé de l'élément. Le niveau sonore d'une voix ou d'une musique peut piloter la taille, la hauteur, l'opacité ou la position d'un élément libre : audio_drive désigne le plan, l'élément et le calque son, l'analyse gratuite des niveaux tourne dans le navigateur du téléphone de Maxime et la piste de niveaux gardée dans le projet pilote le même pulse dans l'aperçu, render_frame et l'export, ou tu fournis les niveaux toi-même. Un mouvement a un but : guide le regard, révèle, compare ou fait avancer le récit. Durées courtes et lisibles sur téléphone, courbes entree pour arriver, sortie pour partir, standard pour déplacer. Après add_free_scene ou set_free_scene, regarde render_frame au milieu du plan et corrige avant de continuer.",
+        "Studio de montage vidéo de Max. Règle absolue : avant de créer une vidéo avec create_video, appelle brief_questions et pose à Max toutes les questions manquantes (ne jamais inventer de brief ni partir d'un exemple tout fait). Vérifie toujours le projet avec check_video et regarde au moins un aperçu avec render_frame avant export_video. Pour une animation sur mesure, compose une scène libre avec add_free_scene : éléments texte, rectangle, cercle, ligne, fleche, image, trace, compteur et groupe, chacun avec ses images clés. Un élément peut suivre un autre avec parent, et un groupe précompose plusieurs éléments animables d'un bloc. Une caméra de scène peut zoomer, se déplacer et tourner sur toute la scène avec ses images clés, et la profondeur de chaque élément règle la parallaxe : premier plan plus fort, fond plus faible, titre collé à l'écran. Un élément particules émet poussière, étincelles, pluie ou neige, réglable et déterministe par graine, et chaque élément peut porter une lueur et une ombre portée. Un masque polygone animé point par point découpe un élément ou tout un groupe, avec inversion et bord doux, et une déformation simple incline, met en perspective, étire ou courbe un texte. Un flou de mouvement directionnel suit la vitesse réelle des éléments rapides, et un étalonnage simple règle contraste, saturation, température, teinte, niveaux, grain et vignettage, au niveau scène ou élément, animable par images clés. Des expressions simples en liste fermée, aucun code libre, lient les éléments entre eux : suivre avec retard et amorti, regarder une cible, osciller, boucler ses images clés, lier une propriété ou un compteur à la progression du plan, copier les images clés d'un autre élément avec un décalage. Un élément peut aussi se coller à un point qui bouge dans une vraie vidéo : videoFond pose la vidéo derrière la scène, track_motion désigne le plan, l'élément et le point de départ, et l'analyse gratuite par corrélation se lance dans le navigateur du téléphone de Maxime, car le serveur ne décode pas la vidéo. Des ressorts et une physique simple font tomber et rebondir un élément, ou arriver une carte en ressort qui dépasse sa place puis se pose, avec raideur, amortissement, masse, gravité, sol et délai réglables et déterministes. Pour détourer une personne ou un objet devant un fond, une carte ou des particules, cutout_subject désigne ou pose le sujet image ou vidéo dans une scène libre : le détourage gratuit tourne dans le navigateur du téléphone de Maxime, modèle libre MediaPipe pour une personne, fond uni pour un objet, masque animé à la main sinon, et le contour devient le masque libre animé de l'élément. Le niveau sonore d'une voix ou d'une musique peut piloter la taille, la hauteur, l'opacité ou la position d'un élément libre : audio_drive désigne le plan, l'élément et le calque son, l'analyse gratuite des niveaux tourne dans le navigateur du téléphone de Maxime et la piste de niveaux gardée dans le projet pilote le même pulse dans l'aperçu, render_frame et l'export, ou tu fournis les niveaux toi-même. Un mouvement a un but : guide le regard, révèle, compare ou fait avancer le récit. Durées courtes et lisibles sur téléphone, courbes entree pour arriver, sortie pour partir, standard pour déplacer. Entre deux plans, compose la transition avec set_transition au lieu de choisir dans une liste fermée : masque qui révèle le plan suivant, zoom dans une photo vers la suivante, déchirure, forme ou tracé qui ouvre, texte ou flèche qui mène le regard pendant le passage, avec les mêmes éléments libres que les scènes. Après add_free_scene ou set_free_scene, regarde render_frame au milieu du plan et corrige avant de continuer, et après set_transition regarde render_frame au milieu du passage, à l'instant apercuA rendu par l'outil.",
     },
   );
 
@@ -430,12 +439,8 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
         duree: z.number().positive().max(120),
         reglages: z.record(z.string(), z.unknown()).default({}),
         index: z.number().int().min(0).optional(),
-        transition: z
-          .object({
-            type: z.enum(["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"]),
-            duree: z.number().min(0).max(2).default(0.4),
-          })
-          .optional(),
+        // Étape 30 : même schéma que le projet, transition libre comprise.
+        transition: schemaTransition.optional(),
         flouMouvement: z.boolean().optional(),
       },
     },
@@ -678,6 +683,7 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
                   largeur: apercu.largeur,
                   hauteur: apercu.hauteur,
                   planActif: apercu.planActif,
+                  transitionActive: apercu.transitionActive,
                   sousTitresActifs: apercu.sousTitresActifs,
                 },
                 null,
@@ -1509,6 +1515,95 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
             piste.etat === "a-analyser"
               ? "Dis à Maxime d'ouvrir l'éditeur, ce plan, l'élément, section Audio qui pilote l'animation, et de toucher Analyser le son. Le calcul tourne dans son navigateur, gratuit et sans clé, puis joue l'aperçu pour voir le pulse."
               : "Piste prête, l'élément suit déjà le niveau. Regarde render_frame à apercuA secondes, puis à un moment fort et un moment calme pour régler la force.",
+          editorUrl: lienEditeur(projetId),
+        });
+      }),
+  );
+
+  server.registerTool(
+    "set_transition",
+    {
+      title: "Composer la transition entre deux plans (étape 30)",
+      description:
+        "Transition libre entre deux plans : tu composes le passage avec les briques libres au lieu de choisir dans une liste fermée. Donne projetId et planId du plan qui entre, la transition vit sur ce plan et joue pendant les dernières secondes du plan d'avant, en chevauchement borné par les deux plans, durée totale du montage inchangée. duree de 0,1 à 4 secondes pour une libre. Quatre façons : retirer true remet une coupe franche. type coupe, fondu, glisse-gauche, glisse-droite, glisse-haut, glisse-bas, zoom ou flash pose une ancienne transition, toujours valide. composition prete pose un point de départ retouchable : masque-ouvre une forme ronde qui s'ouvre et révèle le plan suivant avec un anneau, zoom-photo zoome dans le plan qui sort pendant que le suivant arrive de plus grand, dechirure un bord dentelé qui traverse avec son tracé clair, fleche-regard une flèche qui se dessine et un texte qui mènent le regard pendant que les plans glissent. libre compose tout toi-même : nom libre, entree images clés du plan qui entre, sortie images clés du plan qui sort, masqueEntree et masqueSortie polygones animés point par point en % du cadre avec inverser et douceur en px sur 1080, elements éléments libres posés par-dessus les deux plans pendant le passage seulement, mêmes types et champs que les scènes libres, texte, rectangle, cercle, ligne, fleche, image, video, trace, compteur, groupe, particules, parent, masqueLibre, deformation, expressions, physique, et camera qui filme ces éléments. Tous les moments t, debut et duree comptent depuis le début de la transition, entre 0 et duree. Une image clé vaut { t, x, y, echelle, rotation, opacite, courbe }, x et y en % du cadre, courbe entree, sortie, standard ou lineaire. La dernière image clé d'entrée tombe à duree et est neutre, x 0, y 0, echelle 1, rotation 0, opacite 1. La première de sortie tombe à 0 et est neutre. Sans entree ni masqueEntree, le plan qui entre couvre tout dès le début : pose un masque ou une opacité d'entrée pour révéler. Exemple masque qui révèle : libre { nom: Cercle qui révèle, masqueEntree: { points: cercle fermé autour du sujet, douceur: 18, imagesCles: [{ t: 0, points: petit cercle }, { t: duree, points: rectangle au-delà du cadre }] }, entree: [{ t: 0, echelle: 1.06 }, { t: duree }] }. Exemple zoom photo : libre { sortie: [{ t: 0 }, { t: duree, echelle: 1.8, opacite: 0 }], entree: [{ t: 0, echelle: 1.35, opacite: 0 }, { t: duree }] }. Exemple flèche : elements [{ id: fleche, type: fleche, x: 18, y: 72, x2: 78, y2: 38, couleur: #1f3fe0, epaisseur: 14, dessin: { debut: 0, duree: moitié de duree }, imagesCles: [{ t: 0, opacite: 1 }, { t: duree, opacite: 0 }] }] avec entree en opacité. Changer seulement duree étire ou resserre la composition au prorata. Pas de suivi de mouvement, pas de pilotage audio et pas de détourage à calculer dans les éléments, ils demandent les pistes ou le calcul d'une scène libre, un contour déjà prêt passe. Même rendu dans l'aperçu du téléphone, render_frame au milieu du passage à apercuA et l'export. Retouche éditeur : plan qui entre, section Transition d'entrée, choix, compositions prêtes, durée, retirer. Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans Vercel.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        planId: z.string().min(1).describe("Plan qui entre, la transition joue avant lui sur la fin du plan d'avant."),
+        type: z.enum(TRANSITIONS).optional(),
+        duree: z.number().min(0.1).max(4).optional(),
+        composition: z.enum(COMPOSITIONS_TRANSITION).optional(),
+        libre: z.record(z.string(), z.unknown()).nullable().optional(),
+        retirer: z.boolean().optional(),
+      },
+    },
+    async ({ projetId, planId, type, duree, composition, libre, retirer }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const index = v.projet.plans.findIndex((pl) => pl.id === planId);
+        if (index < 0)
+          return fail(`Plan introuvable : ${planId}. Plans du projet : ${v.projet.plans.map((pl) => pl.id).join(", ")}.`);
+        const plan = v.projet.plans[index];
+        const ancienne = plan.transition;
+        if (retirer) {
+          plan.transition = { type: "coupe", duree: ancienne.duree };
+        } else if (composition) {
+          const d = duree ?? 0.9;
+          plan.transition = {
+            type: "libre",
+            duree: d,
+            libre: transitionLibrePrete(composition, d, v.projet.couleurs),
+          };
+        } else if (libre) {
+          plan.transition = {
+            type: "libre",
+            duree: duree ?? (ancienne.type === "libre" ? ancienne.duree : 0.9),
+            libre: schemaTransitionLibre.parse(libre),
+          };
+        } else if (type && type !== "libre") {
+          plan.transition = { type, duree: duree ?? ancienne.duree };
+        } else if (duree !== undefined && ancienne.type === "libre" && ancienne.libre) {
+          plan.transition = {
+            type: "libre",
+            duree,
+            libre: etirerTransitionLibre(ancienne.libre, ancienne.duree, duree),
+          };
+        } else if (duree !== undefined) {
+          plan.transition = { ...ancienne, duree };
+        } else {
+          return fail(
+            "Donne retirer, type, composition, libre, ou seulement duree pour régler la transition actuelle. Compositions prêtes : masque-ouvre, zoom-photo, dechirure, fleche-regard.",
+          );
+        }
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après transition : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        const planApres = apres.projet.plans[index];
+        const debutPlan = apres.projet.plans.slice(0, index).reduce((t, pl) => t + pl.duree, 0);
+        const chevauchement = chevauchementTransition(
+          planApres,
+          index > 0 ? apres.projet.plans[index - 1].duree : undefined,
+        );
+        return json({
+          ok: true,
+          planId,
+          planPrecedent: index > 0 ? apres.projet.plans[index - 1].id : null,
+          type: planApres.transition.type,
+          duree: planApres.transition.duree,
+          chevauchement: Number(chevauchement.toFixed(2)),
+          nom: planApres.transition.libre?.nom ?? null,
+          elements: planApres.transition.libre?.elements.length ?? 0,
+          masqueEntree: !!planApres.transition.libre?.masqueEntree,
+          masqueSortie: !!planApres.transition.libre?.masqueSortie,
+          debutTransition: Number(Math.max(0, debutPlan - chevauchement).toFixed(2)),
+          apercuA: Number(Math.max(0, debutPlan - chevauchement / 2).toFixed(2)),
+          suite:
+            planApres.transition.type === "coupe"
+              ? "Coupe franche posée, les deux plans se suivent sans passage."
+              : "Regarde render_frame à apercuA secondes, au milieu du passage, puis corrige avec set_transition si besoin.",
+          dureeTotale: dureeTotale(apres.projet),
           editorUrl: lienEditeur(projetId),
         });
       }),

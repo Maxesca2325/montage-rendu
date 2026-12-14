@@ -710,7 +710,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
           fermer={() => setFeuille(null)}
         >
           {feuille === "reglages" && planChoisi ? (
-            <ReglagesPlan plan={planChoisi} format={projet.format} debutPlan={projet.plans.slice(0, projet.plans.findIndex((x) => x.id === planChoisi.id)).reduce((t, x) => t + x.duree, 0)} sons={projet.calques.filter((calque): calque is Extract<typeof calque, { type: "son" }> => calque.type === "son")} memoriser={memoriser} modifier={(f) => modifierPlan(planChoisi.id, f, true)} />
+            <ReglagesPlan plan={planChoisi} format={projet.format} couleurs={projet.couleurs} debutPlan={projet.plans.slice(0, projet.plans.findIndex((x) => x.id === planChoisi.id)).reduce((t, x) => t + x.duree, 0)} sons={projet.calques.filter((calque): calque is Extract<typeof calque, { type: "son" }> => calque.type === "son")} memoriser={memoriser} modifier={(f) => modifierPlan(planChoisi.id, f, true)} />
           ) : null}
           {feuille === "reglages" && calqueChoisi ? (
             <ReglagesCalque calque={calqueChoisi} memoriser={memoriser} modifier={(f) => modifierCalque(calqueChoisi.id, f, true)} />
@@ -1380,7 +1380,7 @@ const Reglages3D: React.FC<{
   );
 };
 
-const ReglagesPlan: React.FC<{ plan: Plan; format: Projet["format"]; debutPlan?: number; sons?: Extract<Calque, { type: "son" }>[]; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, format, debutPlan = 0, sons = [], memoriser, modifier }) => {
+const ReglagesPlan: React.FC<{ plan: Plan; format: Projet["format"]; couleurs?: Projet["couleurs"]; debutPlan?: number; sons?: Extract<Calque, { type: "son" }>[]; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, format, couleurs, debutPlan = 0, sons = [], memoriser, modifier }) => {
   const c = plan.contenu;
   return (
     <>
@@ -1480,7 +1480,7 @@ const ReglagesPlan: React.FC<{ plan: Plan; format: Projet["format"]; debutPlan?:
           ) : null}
         </>
       )}
-      <Effets plan={plan} memoriser={memoriser} modifier={modifier} />
+      <Effets plan={plan} couleurs={couleurs} memoriser={memoriser} modifier={modifier} />
     </>
   );
 };

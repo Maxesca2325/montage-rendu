@@ -1332,7 +1332,152 @@ export const schemaContenuSceneLibre = z
   });
 export type ContenuSceneLibre = z.infer<typeof schemaContenuSceneLibre>;
 
-export const TRANSITIONS = ["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash"] as const;
+export const TRANSITIONS = ["coupe", "fondu", "glisse-gauche", "glisse-droite", "glisse-haut", "glisse-bas", "zoom", "flash", "libre"] as const;
+
+// Étape 30 : transition libre entre deux plans. Elle vit sur le plan qui
+// entre, comme les autres transitions, et elle compose le passage avec les
+// mêmes briques que les scènes libres, au lieu d'une liste fermée.
+// Tous les moments sont en secondes depuis le début de la transition, donc
+// entre 0 et la durée de la transition. Le plan qui entre commence cette
+// durée avant la fin du plan d'avant et passe par-dessus, la durée totale
+// du montage ne change pas, et le chevauchement est borné par la durée des
+// deux plans voisins dans le rendu.
+//
+// - entree : images clés du plan qui entre, x et y en % du cadre, échelle,
+//   rotation, opacité. La dernière image clé, à la fin de la transition,
+//   doit être neutre (0, 0, 1, 0, 1) pour que le plan continue sans saut.
+// - sortie : images clés du plan qui sort, pendant le même passage. La
+//   première, au début, doit être neutre. La dernière est libre, le plan
+//   part ensuite. Zoom dans une photo vers la suivante : sortie échelle
+//   qui grandit, entree échelle qui revient de plus grand à 1.
+// - masqueEntree et masqueSortie : polygone animé point par point, points
+//   en % du cadre ici (0 et 0 en haut à gauche, 100 et 100 en bas à
+//   droite, au-delà accepté), inverser et bord doux comme le masque libre
+//   de l'étape 23. Un cercle ou une forme qui s'ouvre révèle le plan qui
+//   entre, une déchirure simple est un polygone dentelé qui traverse.
+// - elements : éléments libres posés par-dessus les deux plans pendant la
+//   transition seulement, texte, flèche, tracé, formes, image, groupe,
+//   particules, avec leurs images clés, masques, expressions, physique et
+//   caméra de transition. Une flèche ou un texte mène le regard pendant le
+//   passage. Pas de suivi de mouvement ni de pilotage audio ici, ils
+//   demandent les pistes d'une scène libre, et pas de détourage à calculer,
+//   seul un contour déjà prêt passe.
+// Sans entree ni masqueEntree, le plan qui entre couvre tout dès le début
+// du passage : pose un masque ou une opacité d'entrée pour révéler en
+// douceur. Les anciennes transitions restent valides telles quelles.
+const neutreTransition = (cle: ImageCle) =>
+  cle.x === 0 && cle.y === 0 && cle.echelle === 1 && cle.rotation === 0 && cle.opacite === 1;
+
+export const schemaTransitionLibre = z
+  .object({
+    // Nom libre de la composition, pour s'y retrouver dans l'éditeur.
+    nom: z.string().max(60).default(""),
+    entree: z.array(schemaImageCle).max(50).default([]),
+    sortie: z.array(schemaImageCle).max(50).default([]),
+    masqueEntree: schemaMasqueLibre.optional(),
+    masqueSortie: schemaMasqueLibre.optional(),
+    elements: z.array(schemaElementLibre).max(60).default([]),
+    // Caméra qui filme les éléments de la transition, comme en scène libre.
+    camera: schemaCameraScene.optional(),
+  })
+  .superRefine((libre, ctx) => {
+    for (const message of erreursSceneLibre(libre.elements))
+      ctx.addIssue({ code: "custom", path: ["elements"], message });
+    const visiter = (niveau: ElementLibre[]) => {
+      for (const e of niveau) {
+        if (e.suivi)
+          ctx.addIssue({
+            code: "custom",
+            path: ["elements"],
+            message: `${e.id} : suivi de mouvement refusé dans une transition, il demande la vidéo de fond d'une scène libre`,
+          });
+        if (e.audioPilote)
+          ctx.addIssue({
+            code: "custom",
+            path: ["elements"],
+            message: `${e.id} : pilotage audio refusé dans une transition, il demande les pistes audio d'une scène libre`,
+          });
+        if (e.detourage && e.detourage.etat === "a-detourer")
+          ctx.addIssue({
+            code: "custom",
+            path: ["elements"],
+            message: `${e.id} : détourage à calculer refusé dans une transition, pose un contour déjà prêt dans masqueLibre`,
+          });
+        visiter(e.enfants);
+      }
+    };
+    visiter(libre.elements);
+  });
+export type TransitionLibre = z.infer<typeof schemaTransitionLibre>;
+
+// La transition d'entrée d'un plan. duree en secondes, 4 au plus pour une
+// transition libre composée, les anciennes restent réglées sous 2 s dans
+// l'éditeur. libre présent veut dire type libre, et type libre demande sa
+// composition, pour ne jamais ignorer un réglage en silence.
+export const schemaTransition = z
+  .object({
+    type: z.enum(TRANSITIONS).default("coupe"),
+    duree: z.number().min(0).max(4).default(0.4),
+    libre: schemaTransitionLibre.optional(),
+  })
+  .superRefine((transition, ctx) => {
+    if (transition.type === "libre" && !transition.libre)
+      ctx.addIssue({
+        code: "custom",
+        path: ["libre"],
+        message: "transition libre sans composition : donne libre avec entree, sortie, masqueEntree, masqueSortie ou elements, ou choisis une composition prête",
+      });
+    if (transition.type !== "libre" && transition.libre)
+      ctx.addIssue({
+        code: "custom",
+        path: ["type"],
+        message: "composition libre présente mais type différent de libre : mets type libre, ou retire libre",
+      });
+    const libre = transition.libre;
+    if (!libre) return;
+    if (transition.duree <= 0)
+      ctx.addIssue({
+        code: "custom",
+        path: ["duree"],
+        message: "transition libre de durée zéro : donne une durée entre 0,1 et 4 secondes",
+      });
+    const dansDuree = (t: number, chemin: (string | number)[], quoi: string) => {
+      if (t > transition.duree + 0.001)
+        ctx.addIssue({
+          code: "custom",
+          path: chemin,
+          message: `${quoi} à ${t} s, après la fin de la transition de ${transition.duree} s : les moments comptent depuis le début de la transition`,
+        });
+    };
+    libre.entree.forEach((cle, i) => dansDuree(cle.t, ["libre", "entree", i, "t"], "image clé d'entrée"));
+    libre.sortie.forEach((cle, i) => dansDuree(cle.t, ["libre", "sortie", i, "t"], "image clé de sortie"));
+    libre.masqueEntree?.imagesCles.forEach((cle, i) =>
+      dansDuree(cle.t, ["libre", "masqueEntree", "imagesCles", i, "t"], "forme du masque d'entrée"),
+    );
+    libre.masqueSortie?.imagesCles.forEach((cle, i) =>
+      dansDuree(cle.t, ["libre", "masqueSortie", "imagesCles", i, "t"], "forme du masque de sortie"),
+    );
+    libre.camera?.imagesCles.forEach((cle, i) =>
+      dansDuree(cle.t, ["libre", "camera", "imagesCles", i, "t"], "image clé de caméra"),
+    );
+    const entreeTriee = [...libre.entree].sort((a, b) => a.t - b.t);
+    const derniereEntree = entreeTriee[entreeTriee.length - 1];
+    if (derniereEntree && (Math.abs(derniereEntree.t - transition.duree) > 0.001 || !neutreTransition(derniereEntree)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["libre", "entree"],
+        message: `la dernière image clé d'entrée doit tomber à la fin de la transition (${transition.duree} s) et être neutre, x 0, y 0, echelle 1, rotation 0, opacite 1, pour que le plan continue sans saut`,
+      });
+    const sortieTriee = [...libre.sortie].sort((a, b) => a.t - b.t);
+    const premiereSortie = sortieTriee[0];
+    if (premiereSortie && (premiereSortie.t > 0.001 || !neutreTransition(premiereSortie)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["libre", "sortie"],
+        message: "la première image clé de sortie doit tomber au début de la transition (0 s) et être neutre, x 0, y 0, echelle 1, rotation 0, opacite 1, pour que le plan d'avant ne saute pas",
+      });
+  });
+export type Transition = z.infer<typeof schemaTransition>;
 
 // Étape 11 : recadrage d'un plan vidéo ou image quand le format du projet ne colle
 // pas à celui de l'image (par exemple une vidéo 16:9 dans un Short 9:16).
@@ -1411,9 +1556,8 @@ export const schemaPlan = z.object({
   // Mouvement du plan entier dans le temps. Vide : pas de mouvement.
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Transition d'entrée : le plan arrive par-dessus la fin du plan d'avant.
-  transition: z
-    .object({ type: z.enum(TRANSITIONS).default("coupe"), duree: z.number().min(0).max(2).default(0.4) })
-    .default({ type: "coupe", duree: 0.4 }),
+  // Étape 30 : type libre porte sa composition dans le champ libre.
+  transition: schemaTransition.default({ type: "coupe", duree: 0.4 }),
   // Flou de mouvement : le mouvement laisse une traînée comme une vraie caméra (rendu plus lent).
   flouMouvement: z.boolean().default(false),
   // Étape 11 : recadrage et fond pour les plans vidéo et image. Absent : plein cadre centré.

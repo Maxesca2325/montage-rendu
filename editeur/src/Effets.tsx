@@ -17,6 +17,13 @@ import {
   type Plan,
 } from "../../src/projet";
 import { LUT_CATALOGUE } from "../../src/effetsAvances";
+import {
+  COMPOSITIONS_TRANSITION,
+  NOMS_COMPOSITIONS_TRANSITION,
+  etirerTransitionLibre,
+  transitionLibrePrete,
+  type CompositionTransition,
+} from "../../src/transitionLibre";
 
 const NOMS_FORMES: Record<FormeMasque, string> = {
   rectangle: "Rectangle",
@@ -42,6 +49,7 @@ const NOMS_TRANSITIONS: Record<NomTransition, string> = {
   "glisse-bas": "Glisse depuis le haut",
   zoom: "Zoom",
   flash: "Flash blanc",
+  libre: "Libre, composée par l'IA ou ci-dessous",
 };
 
 type Cle = Omit<ImageCle, "t">;
@@ -74,7 +82,12 @@ export const Curseur: React.FC<{ libelle: string; valeur: number; min: number; m
   </div>
 );
 
-export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, memoriser, modifier }) => {
+export const Effets: React.FC<{
+  plan: Plan;
+  couleurs?: { accent: string; clair: string };
+  memoriser: () => void;
+  modifier: (f: (p: Plan) => void) => void;
+}> = ({ plan, couleurs = { accent: "#1f3fe0", clair: "#efeeea" }, memoriser, modifier }) => {
   const debut = plan.imagesCles[0];
   const fin = plan.imagesCles[plan.imagesCles.length - 1];
   const couleur = plan.couleur ?? { luminosite: 1, contraste: 1, saturation: 1, temperature: 0 };
@@ -123,10 +136,29 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
       ) : null}
 
       <h3 className="titre-section">Transition d'entrée</h3>
+      <p className="discret">
+        Le passage depuis le plan d'avant vers celui-ci. Joue l'aperçu autour de la coupe pour le voir.
+      </p>
       <select
         value={plan.transition.type}
         onFocus={memoriser}
-        onChange={(e) => modifier((p) => void (p.transition = { ...p.transition, type: e.target.value as NomTransition }))}
+        onChange={(e) =>
+          modifier((p) => {
+            const type = e.target.value as NomTransition;
+            if (type === "libre") {
+              const duree = Math.max(0.4, p.transition.duree);
+              p.transition = {
+                type: "libre",
+                duree,
+                libre:
+                  p.transition.libre ??
+                  transitionLibrePrete("masque-ouvre", duree, couleurs),
+              };
+            } else {
+              p.transition = { type, duree: p.transition.duree };
+            }
+          })
+        }
       >
         {TRANSITIONS.map((t) => (
           <option key={t} value={t}>
@@ -135,7 +167,69 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
         ))}
       </select>
       {plan.transition.type !== "coupe" ? (
-        <Curseur libelle="Durée (s)" valeur={plan.transition.duree} min={0.1} max={2} pas={0.05} memoriser={memoriser} changer={(v) => modifier((p) => void (p.transition.duree = v))} />
+        <Curseur
+          libelle="Durée (s)"
+          valeur={plan.transition.duree}
+          min={0.1}
+          max={plan.transition.type === "libre" ? 4 : 2}
+          pas={0.05}
+          memoriser={memoriser}
+          changer={(v) =>
+            modifier((p) => {
+              if (p.transition.type === "libre" && p.transition.libre) {
+                p.transition = {
+                  type: "libre",
+                  duree: v,
+                  libre: etirerTransitionLibre(p.transition.libre, p.transition.duree, v),
+                };
+              } else {
+                p.transition.duree = v;
+              }
+            })
+          }
+        />
+      ) : null}
+      {plan.transition.type === "libre" && plan.transition.libre ? (
+        <>
+          <p className="discret">
+            {plan.transition.libre.nom || "Transition libre"}
+            {plan.transition.libre.elements.length
+              ? `, ${plan.transition.libre.elements.length} élément${plan.transition.libre.elements.length > 1 ? "s" : ""} par-dessus les deux plans`
+              : ""}
+            {plan.transition.libre.masqueEntree ? ", masque qui révèle" : ""}. Une composition
+            prête remplace celle-ci, ton IA peut composer la sienne avec set_transition.
+          </p>
+          <div className="puces">
+            {COMPOSITIONS_TRANSITION.map((composition: CompositionTransition) => (
+              <button
+                key={composition}
+                className={plan.transition.libre?.nom === NOMS_COMPOSITIONS_TRANSITION[composition] ? "actif" : ""}
+                onClick={() => {
+                  memoriser();
+                  modifier((p) => {
+                    const duree = Math.max(0.4, p.transition.duree);
+                    p.transition = {
+                      type: "libre",
+                      duree,
+                      libre: transitionLibrePrete(composition, duree, couleurs),
+                    };
+                  });
+                }}
+              >
+                {NOMS_COMPOSITIONS_TRANSITION[composition]}
+              </button>
+            ))}
+          </div>
+          <button
+            className="discret"
+            onClick={() => {
+              memoriser();
+              modifier((p) => void (p.transition = { type: "coupe", duree: p.transition.duree }));
+            }}
+          >
+            Retirer la transition, coupe franche
+          </button>
+        </>
       ) : null}
 
       <h3 className="titre-section">Mouvement</h3>

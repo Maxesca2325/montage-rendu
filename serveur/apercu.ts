@@ -6,6 +6,7 @@ import type { ImageCle, Plan, Projet } from "../src/projet";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
 import { COURBES_LIBRES, clipRevelation, courbureUnite, deformationActive, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, grainA, longueurTrace, matriceDeformation, opaciteVignettage, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles, valeursEtalonnage } from "../src/sceneLibreLogique";
+import { chevauchementTransition, pointsMasqueTransition, valeursTransitionLibre } from "../src/transitionLibre";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -131,6 +132,14 @@ export async function rendreApercuPng(
   largeur: number;
   hauteur: number;
   planActif: { id: string; index: number; type: string; tDansPlan: number } | null;
+  // Étape 30 : transition libre en cours à cet instant, si il y en a une.
+  transitionActive: {
+    planEntrant: string;
+    nom: string;
+    tDansTransition: number;
+    duree: number;
+    elements: number;
+  } | null;
   sousTitresActifs: string[];
 }> {
   await assurerWasm();
@@ -156,6 +165,42 @@ export async function rendreApercuPng(
     planActif = projet.plans[projet.plans.length - 1];
     planIndex = projet.plans.length - 1;
     tDansPlan = planActif.duree;
+  }
+
+  // Étape 30 : passage libre en cours. Le plan qui entre commence avant
+  // la fin du plan d'avant, donc l'instant peut tomber dans le
+  // chevauchement alors que le plan actif est encore celui qui sort.
+  let transitionActive: {
+    planEntrant: string;
+    nom: string;
+    tDansTransition: number;
+    duree: number;
+    elements: number;
+    libre: NonNullable<Plan["transition"]["libre"]>;
+  } | null = null;
+  {
+    let debutPlan = 0;
+    for (let i = 0; i < projet.plans.length; i++) {
+      const plan = projet.plans[i];
+      if (plan.transition.type === "libre" && plan.transition.libre) {
+        const chevauchement = chevauchementTransition(
+          plan,
+          i > 0 ? projet.plans[i - 1].duree : undefined,
+        );
+        const debutPassage = debutPlan - chevauchement;
+        if (chevauchement > 0 && instant >= debutPassage && instant < debutPlan) {
+          transitionActive = {
+            planEntrant: plan.id,
+            nom: plan.transition.libre.nom || "Transition libre",
+            tDansTransition: instant - debutPassage,
+            duree: chevauchement,
+            elements: plan.transition.libre.elements.length,
+            libre: plan.transition.libre,
+          };
+        }
+      }
+      debutPlan += plan.duree;
+    }
   }
 
   const sousTitresActifs = projet.calques
@@ -411,6 +456,103 @@ export async function rendreApercuPng(
     return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + scene + etiquetteVideo;
   })() : "";
 
+  // Étape 30 : dessin du passage libre dans render_frame. Les éléments
+  // de la transition sont dessinés à leur vraie place par sceneAplatie,
+  // les masques d'entrée et de sortie sont tracés en pointillés, et les
+  // valeurs d'entrée et de sortie sont écrites. Les plans eux-mêmes
+  // restent schématiques dans cet aperçu, comme pour les autres types.
+  const transitionSvg = transitionActive
+    ? (() => {
+        const t = transitionActive.tDansTransition;
+        const libre = transitionActive.libre;
+        const valeurs = valeursTransitionLibre(libre, t);
+        const k = w / 1080;
+        const morceaux: string[] = [];
+        const polygone = (
+          points: { x: number; y: number }[] | undefined,
+          couleur: string,
+          etiquette: string,
+        ) => {
+          if (!points?.length) return;
+          const pts = points
+            .map((pt) => `${((pt.x / 100) * w).toFixed(1)},${((pt.y / 100) * h).toFixed(1)}`)
+            .join(" ");
+          morceaux.push(
+            `<polygon points="${pts}" fill="${couleur}" fill-opacity="0.18" stroke="${couleur}" stroke-width="2.5" stroke-dasharray="8 6"/>`,
+            `<text x="14" y="${etiquette === "masque entrée" ? 52 : 74}" font-family="sans-serif" font-size="13" font-weight="800" fill="${couleur}">${etiquette}</text>`,
+          );
+        };
+        polygone(pointsMasqueTransition(libre.masqueEntree, t), accent, "masque entrée");
+        polygone(pointsMasqueTransition(libre.masqueSortie, t), "#e0a31f", "masque sortie");
+        for (const plat of sceneAplatie(libre.elements, libre.camera, t, w / h, {
+          dureePlan: transitionActive.duree,
+        })) {
+          const e = plat.element;
+          const cxE = (plat.x / 100) * w;
+          const cyE = (plat.y / 100) * h;
+          const op = plat.opacite.toFixed(2);
+          const trans = `translate(${cxE.toFixed(1)} ${cyE.toFixed(1)}) rotate(${plat.rotation}) scale(${plat.echelle})`;
+          if (e.type === "trace") {
+            const pts = plat.points.map((pt) => ({ x: (pt.x / 100) * w, y: (pt.y / 100) * h }));
+            if (pts.length < 2) continue;
+            const L = longueurTrace(pts);
+            morceaux.push(
+              `<polyline points="${pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ")}" fill="none" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k * plat.echelle).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - progression(t, e.dessin))).toFixed(1)}" opacity="${op}"/>`,
+            );
+            continue;
+          }
+          if (e.type === "ligne" || e.type === "fleche") {
+            const bx = (plat.x2 / 100) * w;
+            const by = (plat.y2 / 100) * h;
+            const L = Math.hypot(bx - cxE, by - cyE);
+            const pr = progression(t, e.dessin);
+            const angle = Math.atan2(by - cyE, bx - cxE);
+            const pointe = 26 * k * plat.echelle;
+            const p1 = `${(bx - pointe * Math.cos(angle - Math.PI / 7)).toFixed(1)},${(by - pointe * Math.sin(angle - Math.PI / 7)).toFixed(1)}`;
+            const p2 = `${(bx - pointe * Math.cos(angle + Math.PI / 7)).toFixed(1)},${(by - pointe * Math.sin(angle + Math.PI / 7)).toFixed(1)}`;
+            morceaux.push(
+              `<g opacity="${op}"><line x1="${cxE.toFixed(1)}" y1="${cyE.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${esc(e.couleur)}" stroke-width="${(e.epaisseur * k * plat.echelle).toFixed(1)}" stroke-linecap="round" stroke-dasharray="${L.toFixed(1)}" stroke-dashoffset="${(L * (1 - pr)).toFixed(1)}"/>${e.type === "fleche" && pr > 0.98 ? `<polygon points="${bx.toFixed(1)},${by.toFixed(1)} ${p1} ${p2}" fill="${esc(e.couleur)}"/>` : ""}</g>`,
+            );
+            continue;
+          }
+          const lw = (e.largeur / 100) * w;
+          const lh = (e.hauteur / 100) * h;
+          if (e.type === "rectangle" || e.type === "cercle") {
+            const rx = e.type === "cercle" ? lw / 2 : e.rayon * k;
+            morceaux.push(
+              `<g opacity="${op}" transform="${trans}"><rect x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${esc(e.couleur)}"/></g>`,
+            );
+            continue;
+          }
+          if (e.type === "image" && e.src) {
+            morceaux.push(
+              `<g opacity="${op}" transform="${trans}"><image href="${esc(e.src)}" x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" preserveAspectRatio="xMidYMid slice"/></g>`,
+            );
+            continue;
+          }
+          if (e.type === "particules") {
+            const particules = particulesA(plat, t, w / h);
+            morceaux.push(
+              `<g>${particules.map((pt) => `<circle cx="${((pt.x / 100) * w).toFixed(1)}" cy="${((pt.y / 100) * h).toFixed(1)}" r="${Math.max(0.4, (pt.taille / 2) * k).toFixed(1)}" fill="${esc(pt.couleur)}" opacity="${pt.opacite.toFixed(3)}"/>`).join("")}</g>`,
+            );
+            continue;
+          }
+          const texte =
+            e.type === "compteur" && e.compteur
+              ? texteCompteur(e.compteur, t, { expressions: e.expressions, dureePlan: transitionActive.duree })
+              : e.texte;
+          if (texte)
+            morceaux.push(
+              `<g opacity="${op}" transform="${trans}"><text x="0" y="0" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${(e.tailleTexte * k).toFixed(1)}" font-weight="${e.gras ? 800 : 400}" fill="${esc(e.couleur)}">${esc(texte)}</text></g>`,
+            );
+        }
+        morceaux.push(
+          `<g><rect x="10" y="${h - 64}" width="${Math.min(w - 20, 340)}" height="26" rx="6" fill="rgba(0,0,0,0.65)"/><text x="18" y="${h - 46}" font-family="sans-serif" font-size="12" font-weight="700" fill="#ffffff">${esc(transitionActive.nom)} : entrée ${valeurs.entree.echelle.toFixed(2)}/${valeurs.entree.opacite.toFixed(2)}, sortie ${valeurs.sortie.echelle.toFixed(2)}/${valeurs.sortie.opacite.toFixed(2)}</text></g>`,
+        );
+        return morceaux.join("");
+      })()
+    : "";
+
   const guidesSvg = estVertical
     ? `<rect x="18" y="72" width="${w - 36}" height="${h - 210}" fill="none" stroke="rgba(255,255,255,0.18)" stroke-dasharray="4 4"/>`
     : `<rect x="24" y="24" width="${w - 48}" height="${h - 48}" fill="none" stroke="rgba(255,255,255,0.15)" stroke-dasharray="4 4"/>`;
@@ -422,6 +564,7 @@ export async function rendreApercuPng(
     <text x="${cx}" y="${cy - 55}" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="${esc(accent)}">${esc(info.titre.toUpperCase())}</text>
     ${lignesSvg}
   </g>`}
+  ${transitionSvg}
   ${guidesSvg}
   ${stSvg}
   <rect x="0" y="0" width="${w}" height="28" fill="rgba(0,0,0,0.45)"/>
@@ -449,6 +592,15 @@ export async function rendreApercuPng(
           index: planIndex,
           type: planActif.contenu.type,
           tDansPlan: Number(tDansPlan.toFixed(2)),
+        }
+      : null,
+    transitionActive: transitionActive
+      ? {
+          planEntrant: transitionActive.planEntrant,
+          nom: transitionActive.nom,
+          tDansTransition: Number(transitionActive.tDansTransition.toFixed(2)),
+          duree: Number(transitionActive.duree.toFixed(2)),
+          elements: transitionActive.elements,
         }
       : null,
     sousTitresActifs,
