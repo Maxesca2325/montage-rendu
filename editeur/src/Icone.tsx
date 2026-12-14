@@ -19,6 +19,8 @@ const TRACES = {
   gauche: "M15 5l-7 7 7 7",
   droite: "M9 5l7 7-7 7",
   fermer: "M6 6l12 12M18 6L6 18",
+  plus: "M12 5v14M5 12h14",
+  importer: "M12 3v12M7 10l5 5 5-5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5",
 } as const;
 
 export type NomIcone = keyof typeof TRACES;

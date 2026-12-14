@@ -13,12 +13,12 @@ import {
   type Plan,
   type Projet,
 } from "../../src/projet";
-import exemple from "../../projets/exemple-decryptage.json";
 import { Icone, type NomIcone } from "./Icone";
+import { Accueil } from "./Accueil";
+import { enregistrerProjet, lireProjet } from "./projets";
 import { compresserVideo, doitCompresser } from "./compression";
 import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, utiliserCode } from "./stockage";
 
-const CLE = "montage-projet";
 const LIEN_RENDU = "https://github.com/Maxesca2325/montage-rendu/actions/workflows/rendu-projet.yml";
 const ECHELLE_MIN = 12;
 const ECHELLE_MAX = 220;
@@ -36,30 +36,6 @@ const horloge = (s: number) => {
   return `${String(m).padStart(2, "0")}:${r.toFixed(1).padStart(4, "0")}`;
 };
 
-const projetVide = (): Projet => ({
-  version: 1,
-  titre: "Nouveau montage",
-  format: "9:16",
-  pack: "decryptage",
-  couleurs: { accent: "#1f3fe0", clair: "#efeeea", sombre: "#0b0d12" },
-  plans: [{ id: id(), duree: 2, contenu: { type: "animation", animation: "accroche", reglages: {} } }],
-  calques: [],
-});
-
-const charger = (): Projet => {
-  try {
-    const brut = localStorage.getItem(CLE);
-    if (brut) {
-      const r = verifierProjet(JSON.parse(brut));
-      if (r.ok) return r.projet;
-    }
-  } catch {
-    // projet abîmé : on repart de l'exemple
-  }
-  const r = verifierProjet(exemple);
-  return r.ok ? r.projet : projetVide();
-};
-
 const debutsPlans = (plans: Plan[]) => {
   let t = 0;
   return plans.map((p) => {
@@ -74,8 +50,30 @@ const nomPlan = (p: Plan) =>
 
 // ---------------------------------------------------------------------------
 
+/** Écran d'accueil (tes projets) ou éditeur d'un projet ; le projet ouvert est gardé dans l'adresse (#p=…). */
 export const App = () => {
-  const [projet, setProjetBrut] = useState<Projet>(charger);
+  const lire = () => new URLSearchParams(location.hash.slice(1)).get("p");
+  const [ouvert, setOuvert] = useState<string | null>(() => {
+    const id = lire();
+    return id && lireProjet(id) ? id : null;
+  });
+  useEffect(() => {
+    const suivre = () => {
+      const id = lire();
+      setOuvert(id && lireProjet(id) ? id : null);
+    };
+    window.addEventListener("hashchange", suivre);
+    return () => window.removeEventListener("hashchange", suivre);
+  }, []);
+  if (!ouvert) return <Accueil ouvrir={(id) => (location.hash = `p=${id}`)} />;
+  return <Editeur key={ouvert} projetId={ouvert} retour={() => {
+        history.replaceState(null, "", location.pathname + location.search);
+        setOuvert(null);
+      }} />;
+};
+
+const Editeur: React.FC<{ projetId: string; retour: () => void }> = ({ projetId, retour }) => {
+  const [projet, setProjetBrut] = useState<Projet>(() => lireProjet(projetId)!);
   const projetRef = useRef(projet);
   projetRef.current = projet;
   const passe = useRef<Projet[]>([]);
@@ -128,7 +126,7 @@ export const App = () => {
   useEffect(() => {
     if (verif.ok) {
       setValide(verif.projet);
-      localStorage.setItem(CLE, JSON.stringify(projet));
+      enregistrerProjet(projetId, projet);
     }
   }, [verif, projet]);
 
@@ -418,27 +416,6 @@ export const App = () => {
     }
   };
 
-  const importer = () => {
-    const entree = document.createElement("input");
-    entree.type = "file";
-    entree.accept = "application/json,.json";
-    entree.onchange = async () => {
-      const f = entree.files?.[0];
-      if (!f) return;
-      try {
-        const r = verifierProjet(JSON.parse(await f.text()));
-        if (!r.ok) return dire(`Projet refusé : ${r.erreurs[0]}`);
-        changer(() => r.projet);
-        setChoix(null);
-        setFeuille(null);
-        dire("Projet importé.");
-      } catch {
-        dire("Ce fichier n'est pas un projet.");
-      }
-    };
-    entree.click();
-  };
-
   // Les gestes de la timeline passent par un objet stable, pour que les pistes ne se redessinent
   // pas à chaque image pendant la lecture.
   const gestes = useRef({
@@ -490,8 +467,8 @@ export const App = () => {
   return (
     <div className="ecran">
       <header className="entete">
-        <button className="icone-seule" onClick={() => setFeuille("projet")} aria-label="Projet">
-          <Icone nom="menu" />
+        <button className="icone-seule" onClick={retour} aria-label="Mes projets">
+          <Icone nom="gauche" />
         </button>
         <input
           className="titre"
@@ -655,31 +632,7 @@ export const App = () => {
               <button className="principal large" onClick={copierProjet} disabled={!verif.ok}>
                 <Icone nom="dupliquer" taille={18} /> Copier le projet
               </button>
-              <div className="ligne-boutons">
-                <button onClick={importer}>Importer</button>
-                <button
-                  onClick={() => {
-                    if (!window.confirm("Remplacer ton projet par l'exemple ?")) return;
-                    const r = verifierProjet(exemple);
-                    if (r.ok) changer(() => r.projet);
-                    setChoix(null);
-                    setFeuille(null);
-                  }}
-                >
-                  Exemple
-                </button>
-                <button
-                  onClick={() => {
-                    if (!window.confirm("Commencer un nouveau projet vide ?")) return;
-                    changer(() => projetVide());
-                    setChoix(null);
-                    setFeuille(null);
-                  }}
-                >
-                  Nouveau
-                </button>
-              </div>
-              <p className="discret">Ton projet est gardé sur ce téléphone. Annuler marche aussi après un import ou un nouveau projet.</p>
+              <p className="discret">Ton projet est gardé sur ce téléphone et enregistré à chaque changement. La flèche en haut à gauche te ramène à tes projets.</p>
               <Appareil />
             </div>
           ) : null}
