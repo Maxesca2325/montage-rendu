@@ -10,6 +10,7 @@ import {
   idTache,
   nettoyerTache,
   nettoyerVoix,
+  recherchesLangue,
   voixParleLangue,
 } from "../src/voixOff.ts";
 import { verifierProjet } from "../src/projet.ts";
@@ -48,6 +49,31 @@ const voixEtiquettes = nettoyerVoix(
   "elevenlabs",
 );
 verifier("etiquettes ElevenLabs lues", voixEtiquettes.length === 1 && voixParleLangue(voixEtiquettes[0], "fr"));
+
+// Voix Edge francaises : codes fr-FR, fr-CA, fr-BE, fr-CH dans
+// l'identifiant. Le filtre langue doit les reconnaitre, et la recherche
+// doit essayer le code apres le mot "French", qui ne renvoie rien chez
+// Edge (defaut constate le 2026-12-14, filtre a 0 voix).
+const voixEdge = nettoyerVoix(
+  {
+    data: [
+      { voice_id: "edge_fr-FR-DeniseNeural", name: "Denise", language: "fr-FR" },
+      { voice_id: "edge_fr-CA-SylvieNeural", name: "Sylvie", language: "fr-CA" },
+      { voice_id: "edge_fr-BE-CharlineNeural", name: "Charline", language: "fr-BE" },
+      { voice_id: "edge_fr-CH-ArianeNeural", name: "Ariane", language: "fr-CH" },
+      { voice_id: "edge_en-US-AriaNeural", name: "Aria", language: "en-US" },
+    ],
+  },
+  "edge",
+);
+verifier(
+  "voix Edge fr-FR fr-CA fr-BE fr-CH reconnues",
+  voixEdge.filter((v) => voixParleLangue(v, "fr")).length === 4,
+);
+verifier(
+  "recherches francais dans l'ordre",
+  JSON.stringify(recherchesLangue("fr")) === JSON.stringify(["French", "fr-", "fr"]),
+);
 
 // Taches : creation, en cours, terminee, en erreur.
 verifier("identifiant de tache lu", idTache({ success: true, task_id: "tache-1" }) === "tache-1");

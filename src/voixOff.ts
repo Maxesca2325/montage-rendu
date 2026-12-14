@@ -87,6 +87,20 @@ export function voixParleLangue(voix: VoixOff, langue: "fr" | "ht"): boolean {
 /** Mot de recherche a envoyer au service pour une langue. */
 export const rechercheLangue = (langue: "fr" | "ht") => (langue === "fr" ? "French" : "Haitian");
 
+/**
+ * Mots de recherche a essayer dans l'ordre pour une langue. Tous les
+ * fournisseurs n'etiquettent pas pareil : ElevenLabs repond a "French",
+ * mais les voix Edge sont codees fr-FR, fr-CA, fr-BE, fr-CH dans leur
+ * identifiant et la recherche "French" ne renvoie rien chez elles
+ * (verifie le 2026-12-14 : filtre francais a 0 alors que 13 voix Edge
+ * francaises existent). On essaie donc aussi le code de langue.
+ */
+export const recherchesLangue = (langue: "fr" | "ht"): string[] => [
+  rechercheLangue(langue),
+  `${langue}-`,
+  langue,
+];
+
 export type EtatTacheVoix = {
   etat: "en_cours" | "termine" | "erreur";
   audioUrl: string;

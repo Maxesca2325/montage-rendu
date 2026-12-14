@@ -7,7 +7,7 @@ import {
   idTache,
   nettoyerTache,
   nettoyerVoix,
-  rechercheLangue,
+  recherchesLangue,
   voixParleLangue,
   type EtatTacheVoix,
   type FournisseurVoix,
@@ -82,22 +82,35 @@ export async function listerVoix(options: {
   page?: number;
 }): Promise<{ voix: VoixOff[]; page: number }> {
   const page = Math.max(1, options.page ?? 1);
-  const params = new URLSearchParams({
-    provider: options.fournisseur,
-    page: String(page),
-    page_size: "100",
-  });
-  const recherche = options.recherche?.trim() || (options.langue ? rechercheLangue(options.langue) : "");
-  if (recherche) params.set("search", recherche);
-  const brut = await appeler(`/v3/voices?${params.toString()}`);
-  let voix = nettoyerVoix(brut, options.fournisseur);
-  if (options.langue && !options.recherche?.trim()) {
-    const filtrees = voix.filter((v) => voixParleLangue(v, options.langue as "fr" | "ht"));
-    // Si les étiquettes ne disent pas la langue, on garde la réponse de la
-    // recherche du service plutôt que de cacher toutes les voix.
-    if (filtrees.length > 0) voix = filtrees;
+  const chercher = async (recherche: string): Promise<VoixOff[]> => {
+    const params = new URLSearchParams({
+      provider: options.fournisseur,
+      page: String(page),
+      page_size: "100",
+    });
+    if (recherche) params.set("search", recherche);
+    const brut = await appeler(`/v3/voices?${params.toString()}`);
+    return nettoyerVoix(brut, options.fournisseur);
+  };
+  const rechercheLibre = options.recherche?.trim() || "";
+  if (rechercheLibre || !options.langue) {
+    return { voix: await chercher(rechercheLibre), page };
   }
-  return { voix, page };
+  // Langue demandee sans mot libre : les fournisseurs n'etiquettent pas
+  // pareil. ElevenLabs repond a "French", les voix Edge sont codees
+  // fr-FR, fr-CA, fr-BE, fr-CH et "French" ne renvoie rien chez elles.
+  // On essaie chaque mot de recherche jusqu'a trouver des voix de la
+  // langue, puis on ne garde que celles-la.
+  let repli: VoixOff[] = [];
+  for (const mot of recherchesLangue(options.langue)) {
+    const voix = await chercher(mot);
+    const filtrees = voix.filter((v) => voixParleLangue(v, options.langue as "fr" | "ht"));
+    if (filtrees.length > 0) return { voix: filtrees, page };
+    // Si les étiquettes ne disent pas la langue, on garde la première
+    // réponse non vide du service plutôt que de cacher toutes les voix.
+    if (repli.length === 0 && voix.length > 0) repli = voix;
+  }
+  return { voix: repli, page };
 }
 
 export async function soldeCredits(): Promise<number | null> {
