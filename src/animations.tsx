@@ -43,14 +43,19 @@ const useEchelle = () => {
 const eclaircir = (couleur: string, c: Couleurs) =>
   couleur === c.accent ? "rgba(255,255,255,0.14)" : couleur === c.clair ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.06)";
 
+// Le contenu est centré un peu plus haut que le milieu : la bande du bas reste libre pour
+// les sous-titres et, en 9:16, pour les boutons de TikTok et d'Instagram.
 const Fond: React.FC<{ couleur: string; c: Couleurs; croix?: boolean; children?: React.ReactNode }> = ({
   couleur,
   c,
   croix,
   children,
-}) => (
+}) => {
+  const { width, height } = useVideoConfig();
+  return (
   <AbsoluteFill
     style={{
+      paddingBottom: height > width ? 340 : 140,
       backgroundColor: couleur,
       backgroundImage: `radial-gradient(circle at 50% 45%, ${eclaircir(couleur, c)} 0%, rgba(0,0,0,0) 70%)`,
       alignItems: "center",
@@ -60,7 +65,8 @@ const Fond: React.FC<{ couleur: string; c: Couleurs; croix?: boolean; children?:
     {croix ? <Croix couleur={couleur === c.clair ? "#9a9a9a" : "rgba(255,255,255,0.55)"} /> : null}
     {children}
   </AbsoluteFill>
-);
+  );
+};
 
 const Croix: React.FC<{ couleur: string }> = ({ couleur }) => {
   const style = (pos: React.CSSProperties): React.CSSProperties => ({

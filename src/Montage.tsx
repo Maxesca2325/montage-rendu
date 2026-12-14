@@ -60,7 +60,7 @@ const SousTitre: React.FC<{ texte: string }> = ({ texte }) => {
         style={{
           position: "absolute",
           // En 9:16, au-dessus des boutons de TikTok et d'Instagram.
-          top: vertical ? height * 0.68 : height * 0.84,
+          top: vertical ? height * 0.8 : height * 0.86,
           width: width * 0.84,
           textAlign: "center",
           fontFamily: TEXTE,
