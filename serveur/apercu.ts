@@ -330,6 +330,9 @@ export async function rendreApercuPng(
       // Étape 25 : même durée de plan que le rendu, pour les expressions
       // progression et compteur-progression.
       dureePlan: planActif.duree,
+      // Étape 26 : mêmes pistes de suivi que le rendu, les éléments
+      // collés sont à la vraie position du point suivi.
+      pistesSuivi: planActif.contenu.pistesSuivi,
     })
       .map((plat) => {
         let sortie = dessiner(plat);
@@ -385,7 +388,14 @@ export async function rendreApercuPng(
         )
         .join("")}</g>`;
     const defs = [...filtres, ...masquesSvg];
-    return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + scene;
+    // Étape 26 : le serveur ne décode pas la vidéo de fond, l'aperçu le
+    // dit et montre les éléments à leur vraie position suivie, sur le
+    // fond de couleur. La vraie image vidéo se voit dans l'éditeur et
+    // dans l'export.
+    const etiquetteVideo = planActif.contenu.videoFond
+      ? `<g><rect x="10" y="${h - 34}" width="${Math.min(w - 20, 300)}" height="24" rx="6" fill="rgba(0,0,0,0.65)"/><text x="18" y="${h - 18}" font-family="sans-serif" font-size="12" font-weight="700" fill="#ffffff">Vidéo de fond, non décodée dans cet aperçu</text></g>`
+      : "";
+    return (defs.length ? `<defs>${defs.join("")}</defs>` : "") + scene + etiquetteVideo;
   })() : "";
 
   const guidesSvg = estVertical

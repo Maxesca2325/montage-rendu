@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, OffthreadVideo, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
 import { TEXTE } from "./animations";
 import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCssUrl, particulesA, progression, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursEtalonnage, vignettageCss, type ElementAplati } from "./sceneLibreLogique";
@@ -262,6 +262,9 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
   const plats = sceneAplatie(contenu.elements, contenu.camera, t, width / height, {
     flouMouvement: contenu.flouMouvement,
     dureePlan: duree,
+    // Étape 26 : les pistes collent les éléments suivis au point de la
+    // vidéo de fond, même calcul dans l'aperçu et dans l'export.
+    pistesSuivi: contenu.pistesSuivi,
   });
   // Étape 24 : étalonnage de scène, fond compris, puis grain et
   // vignettage par-dessus. Mêmes calculs que l'aperçu serveur.
@@ -295,6 +298,27 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
             : undefined,
         }}
       >
+        {contenu.videoFond ? (
+          // Étape 26 : vidéo de fond, plein cadre recadré comme un plan
+          // vidéo. Le moment source vaut debutSource plus le moment du
+          // plan fois vitesse, par startFrom et playbackRate. La caméra
+          // de scène est refusée avec une vidéo de fond par le schéma,
+          // pour que le point suivi reste le point de la vidéo.
+          <OffthreadVideo
+            src={contenu.videoFond.src}
+            startFrom={Math.max(0, Math.round(contenu.videoFond.debutSource * FPS))}
+            playbackRate={contenu.videoFond.vitesse}
+            volume={contenu.videoFond.volume}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              objectPosition: `${50 + contenu.videoFond.recadrageX}% ${50 + contenu.videoFond.recadrageY}%`,
+            }}
+          />
+        ) : null}
         {plats.map((plat) => (
           <ElementVue key={plat.element.id} plat={plat} t={t} prefixe={prefixe} dureePlan={duree} />
         ))}

@@ -2,7 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
-import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, Expression, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PointMasque } from "./projet";
+import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, Expression, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PisteSuivi, PointMasque, PointSuivi } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -849,11 +849,46 @@ export const calculerFlou = (
 export const filtreFlouSvg = (id: string, flou: FlouCalcule, k: number): string =>
   `<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${(flou.sigmaX * k).toFixed(2)} ${(flou.sigmaY * k).toFixed(2)}"/></filter>`;
 
+/**
+ * Position d'une piste à l'instant t, en secondes depuis le début du
+ * plan. Interpolation régulière entre les deux points voisins, car une
+ * piste de suivi est dense. Avant le premier point et après le dernier,
+ * la position de bord est gardée.
+ */
+export const pointPisteA = (
+  piste: PisteSuivi,
+  t: number,
+): { x: number; y: number; confiance: number; echelle: number } => {
+  const points = piste.points;
+  const lire = (pt: PointSuivi) => ({
+    x: pt.x,
+    y: pt.y,
+    confiance: pt.confiance ?? 1,
+    echelle: pt.echelle ?? 1,
+  });
+  if (!points.length) return { x: 50, y: 50, confiance: 0, echelle: 1 };
+  if (t <= points[0].t) return lire(points[0]);
+  const dernier = points[points.length - 1];
+  if (t >= dernier.t) return lire(dernier);
+  const i = points.findIndex((pt) => pt.t > t);
+  const a = points[i - 1];
+  const b = points[i];
+  const p = (t - a.t) / Math.max(1e-6, b.t - a.t);
+  const va = lire(a);
+  const vb = lire(b);
+  return {
+    x: va.x + (vb.x - va.x) * p,
+    y: va.y + (vb.y - va.y) * p,
+    confiance: va.confiance + (vb.confiance - va.confiance) * p,
+    echelle: va.echelle + (vb.echelle - va.echelle) * p,
+  };
+};
+
 export const aplatirElements = (
   elements: ElementLibre[],
   t: number,
   rapport = 9 / 16,
-  options?: { dureePlan?: number },
+  options?: { dureePlan?: number; pistesSuivi?: PisteSuivi[] },
 ): ElementAplati[] => {
   const sortie: { plat: ElementAplati; chemin: number[]; rang: number }[] = [];
   let rang = 0;
@@ -1004,6 +1039,29 @@ export const aplatirElements = (
           if (ex.propriete === "opacite") v.opacite = valeur;
           else if (ex.propriete === "echelle") v.echelle *= valeur;
           else v[ex.propriete] += valeur;
+        }
+      }
+      // Étape 26 : suivi de mouvement. Après les images clés et les
+      // expressions, le centre de l'élément se colle au point suivi de
+      // sa piste, plus son décalage, mélangé par force. Seulement au
+      // niveau le plus haut et sans parent, car la piste est en % du
+      // cadre, le schéma refuse les autres cas. Pour une ligne ou une
+      // flèche, le départ se colle au point et l'arrivée garde son
+      // écart, car pointFinal part des mêmes valeurs. La caméra de
+      // scène est refusée avec une vidéo de fond par le schéma, donc
+      // le point suivi reste le point de la vidéo à l'écran.
+      if (e.suivi && !ancetre && !tp) {
+        const piste = (options?.pistesSuivi ?? []).find((pt) => pt.id === e.suivi!.piste);
+        if (piste) {
+          const point = pointPisteA(piste, instant);
+          const propre = centrePropre();
+          const vise = {
+            x: point.x + e.suivi.decalageX,
+            y: point.y + e.suivi.decalageY,
+          };
+          v.x = propre.x + (vise.x - propre.x) * e.suivi.force - e.x;
+          v.y = propre.y + (vise.y - propre.y) * e.suivi.force - e.y;
+          if (e.suivi.suivreEchelle) v.echelle *= point.echelle;
         }
       }
       // Bornes de sécurité du résultat, quelles que soient les règles.
@@ -1237,10 +1295,10 @@ export const sceneAplatie = (
   camera: CameraScene | undefined,
   t: number,
   rapport = 9 / 16,
-  options?: { flouMouvement?: FlouMouvement; dureePlan?: number },
+  options?: { flouMouvement?: FlouMouvement; dureePlan?: number; pistesSuivi?: PisteSuivi[] },
 ): ElementAplati[] => {
   const plats = appliquerCamera(
-    aplatirElements(elements, t, rapport, { dureePlan: options?.dureePlan }),
+    aplatirElements(elements, t, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi }),
     camera,
     t,
     rapport,
@@ -1256,11 +1314,11 @@ export const sceneAplatie = (
     return plats.map((plat, i) => (configs[i] ? { ...plat, flouConfig: configs[i] } : plat));
   const pas = 1 / 60;
   const avant = new Map(
-    appliquerCamera(aplatirElements(elements, t - pas, rapport, { dureePlan: options?.dureePlan }), camera, t - pas, rapport)
+    appliquerCamera(aplatirElements(elements, t - pas, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi }), camera, t - pas, rapport)
       .map((plat) => [plat.element.id, plat]),
   );
   const apres = new Map(
-    appliquerCamera(aplatirElements(elements, t + pas, rapport, { dureePlan: options?.dureePlan }), camera, t + pas, rapport)
+    appliquerCamera(aplatirElements(elements, t + pas, rapport, { dureePlan: options?.dureePlan, pistesSuivi: options?.pistesSuivi }), camera, t + pas, rapport)
       .map((plat) => [plat.element.id, plat]),
   );
   return plats.map((plat, i) => {

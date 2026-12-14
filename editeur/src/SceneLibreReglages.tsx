@@ -2,6 +2,7 @@ import { useState } from "react";
 import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { Curseur } from "./Effets";
+import { SuiviMouvement } from "./SuiviMouvement";
 
 // Étape 18 : retouche d'une scène libre dans l'éditeur. Liste des éléments,
 // toucher un élément, régler texte, couleur, position et taille. Les images
@@ -33,6 +34,9 @@ import { Curseur } from "./Effets";
 // une, ou on en ajoute une simple. Les cibles proposées ne créent pas de
 // cycle, et grouper, sortir ou retirer nettoie les cibles devenues
 // invalides au lieu de casser la scène.
+// Étape 26 : suivi de mouvement sur vidéo, section SuiviMouvement de
+// l'élément choisi. Grouper transmet le collage au groupe, choisir un
+// parent décolle de la piste, pour garder la scène valide.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -175,9 +179,11 @@ const NOMS_COURBES: Record<ImageCleCamera["courbe"], string> = {
 
 export const ReglagesSceneLibre: React.FC<{
   contenu: ContenuSceneLibre;
+  format: "9:16" | "16:9";
+  dureePlan: number;
   memoriser: () => void;
   modifier: (f: (p: Plan) => void) => void;
-}> = ({ contenu: c, memoriser, modifier }) => {
+}> = ({ contenu: c, format, dureePlan, memoriser, modifier }) => {
   const entrees = lister(c.elements, 0, null);
   const [choisi, setChoisi] = useState<string | null>(c.elements[0]?.id ?? null);
   const entree = entrees.find((e) => e.element.id === choisi) ?? entrees[0];
@@ -439,6 +445,8 @@ export const ReglagesSceneLibre: React.FC<{
         y2: cible.y2 !== undefined ? cible.y2 - cible.y : undefined,
         points: cible.points.map((pt) => ({ x: pt.x - cible.x, y: pt.y - cible.y })),
         parent: undefined,
+        // Étape 26 : le collage à la piste passe au groupe, pas à l'enfant.
+        suivi: undefined,
       };
       niveau[index] = {
         ...nouvelElementTexte(groupeId, cible.ordre),
@@ -449,6 +457,7 @@ export const ReglagesSceneLibre: React.FC<{
         hauteur: cible.hauteur,
         texte: cible.texte || "Groupe",
         parent: cible.parent,
+        suivi: cible.parent ? undefined : cible.suivi,
         enfants: [enfant],
       };
       // Ceux qui suivaient l'élément suivent maintenant le groupe.
@@ -484,6 +493,7 @@ export const ReglagesSceneLibre: React.FC<{
       if (sorti.y2 !== undefined) sorti.y2 += groupe.y;
       sorti.points = sorti.points.map((pt) => ({ x: pt.x + groupe.x, y: pt.y + groupe.y }));
       sorti.parent = groupe.parent;
+      if (sorti.parent) sorti.suivi = undefined;
       sorti.ordre = groupe.ordre;
       for (const e of groupe.enfants) if (e.parent === sorti.id) e.parent = undefined;
       // Étape 25 : les cibles d'expressions restées dans le groupe ne
@@ -533,6 +543,7 @@ export const ReglagesSceneLibre: React.FC<{
           y2: enfant.y2 !== undefined ? enfant.y2 + cible.y : undefined,
           points: enfant.points.map((pt) => ({ x: pt.x + cible.x, y: pt.y + cible.y })),
           parent: enfant.parent === cible.id ? cible.parent : enfant.parent,
+          suivi: (enfant.parent === cible.id ? cible.parent : enfant.parent) ? undefined : enfant.suivi,
           expressions: enfant.expressions.filter(
             (ex) => !("cible" in ex && ex.cible === cible.id),
           ),
@@ -1343,6 +1354,16 @@ export const ReglagesSceneLibre: React.FC<{
           )}
 
 
+          <SuiviMouvement
+            key={element.id}
+            contenu={c}
+            element={element}
+            format={format}
+            dureePlan={dureePlan}
+            memoriser={memoriser}
+            modifier={modifier}
+          />
+
           <label>Expressions simples</label>
           <p className="discret">
             Des règles sûres qui lient cet élément aux autres ou au plan, sans code.
@@ -1551,7 +1572,7 @@ export const ReglagesSceneLibre: React.FC<{
                 className={element.parent === e.id ? "actif" : ""}
                 onClick={() => {
                   memoriser();
-                  changerElement({ parent: e.id });
+                  changerElement({ parent: e.id, suivi: undefined });
                 }}
               >
                 {libelle(e)}

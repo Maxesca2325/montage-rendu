@@ -511,6 +511,103 @@ export const schemaExpression = z.discriminatedUnion("regle", [
 ]);
 export type Expression = z.infer<typeof schemaExpression>;
 
+
+// Étape 26 : suivi de mouvement sur vidéo.
+//
+// Une piste de suivi est la liste des positions d'un point qui bouge dans
+// la vidéo de fond du plan, en % du cadre, avec le moment t en secondes
+// depuis le début du plan. Elle est réutilisable : plusieurs éléments
+// peuvent se coller à la même piste, chacun avec son décalage. Un élément
+// collé par le champ suivi pose son centre (ou le départ, pour une ligne
+// ou une flèche) sur le point suivi, plus decalageX et decalageY en %.
+// force mélange avec sa propre animation : 1 colle, 0 ignore la piste.
+// suivreEchelle multiplie son échelle par l'échelle du point suivi,
+// quand la piste en porte une (point posé à la main ou par l'IA).
+//
+// D'où vient la piste, champ source :
+// - correlation : calculée dans le navigateur du téléphone par
+//   corrélation de motif (src/suiviMouvement.ts), gratuite, sans compte
+//   ni clé. depart dit le point et le moment de départ, choisis par
+//   Maxime au doigt ou désignés par l'IA via MCP. etat a-analyser veut
+//   dire que le calcul reste à lancer dans l'éditeur, car le serveur ne
+//   décode pas la vidéo. etat prete : les points sont là.
+// - manuelle : points posés ou corrigés au doigt dans l'éditeur.
+// - ia : points fournis par l'IA via MCP.
+// confiance, quand elle est là, va de 0 (point perdu) à 1 (motif retrouvé
+// sans doute). rayonMotif et rayonRecherche sont en px sur l'image
+// d'analyse de 180 px de large, réglages techniques du suivi.
+// Plafonds techniques pour le téléphone : 8 pistes par scène, 600 points
+// par piste (une minute à 10 points par seconde).
+export const SOURCES_SUIVI = ["correlation", "manuelle", "ia"] as const;
+export type SourceSuivi = (typeof SOURCES_SUIVI)[number];
+
+export const schemaPointSuivi = z.object({
+  t: z.number().min(0).max(60 * 60),
+  // Position du point suivi, en % du cadre. Au-delà de 0 et 100 accepté :
+  // le point peut sortir du cadre.
+  x: z.number().min(-50).max(150),
+  y: z.number().min(-50).max(150),
+  confiance: z.number().min(0).max(1).optional(),
+  // Échelle relative du sujet suivi, 1 au départ. Facultative.
+  echelle: z.number().min(0.1).max(10).optional(),
+});
+export type PointSuivi = z.infer<typeof schemaPointSuivi>;
+
+export const schemaPisteSuivi = z.object({
+  id: z.string().min(1).max(60),
+  nom: z.string().max(60).default(""),
+  source: z.enum(SOURCES_SUIVI).default("correlation"),
+  etat: z.enum(["a-analyser", "prete"]).default("prete"),
+  // Point et moment de départ du suivi, pour relancer ou corriger.
+  depart: z
+    .object({
+      t: z.number().min(0).max(60 * 60).default(0),
+      x: z.number().min(-50).max(150),
+      y: z.number().min(-50).max(150),
+    })
+    .optional(),
+  // Réglages techniques de la corrélation, en px sur 180 de large.
+  rayonMotif: z.number().int().min(3).max(30).default(8),
+  rayonRecherche: z.number().int().min(4).max(60).default(18),
+  // Pas d'analyse en secondes de plan entre deux points calculés.
+  pasAnalyse: z.number().min(0.02).max(1).default(0.1),
+  points: z.array(schemaPointSuivi).min(1).max(600),
+});
+export type PisteSuivi = z.infer<typeof schemaPisteSuivi>;
+
+// Le collage d'un élément à une piste de la scène.
+export const schemaSuiviElement = z.object({
+  piste: z.string().min(1).max(60),
+  decalageX: z.number().min(-100).max(100).default(0),
+  decalageY: z.number().min(-100).max(100).default(0),
+  force: z.number().min(0).max(1).default(1),
+  suivreEchelle: z.boolean().default(false),
+});
+export type SuiviElement = z.infer<typeof schemaSuiviElement>;
+
+// Étape 26 : vidéo de fond d'une scène libre. La vidéo joue derrière les
+// éléments, plein cadre recadré comme un plan vidéo, et les éléments
+// collés à une piste suivent un point de cette vidéo. debutSource et
+// vitesse disent quel passage joue pendant le plan : le moment source
+// vaut debutSource plus le moment du plan fois vitesse. recadrageX et
+// recadrageY décalent le sujet comme le recadrage plein cadre d'un plan
+// vidéo. Le son de la vidéo joue avec volume, 0 pour couper.
+// Titre, auteur, licence et page d'origine peuvent être gardés comme
+// pour un plan média de la banque libre.
+export const schemaVideoFond = z.object({
+  src: lien,
+  debutSource: moment.default(0),
+  vitesse: z.number().min(0.25).max(4).default(1),
+  volume: z.number().min(0).max(2).default(1),
+  recadrageX: z.number().min(-50).max(50).default(0),
+  recadrageY: z.number().min(-50).max(50).default(0),
+  nom: z.string().max(200).optional(),
+  auteur: z.string().max(200).optional(),
+  licence: z.string().max(60).optional(),
+  pageSource: lien.optional(),
+});
+export type VideoFond = z.infer<typeof schemaVideoFond>;
+
 export const schemaElementLibre = z.object({
   id: z.string().min(1).max(60),
   type: z.enum(TYPES_ELEMENT_LIBRE),
@@ -585,6 +682,10 @@ export const schemaElementLibre = z.object({
   // Étape 25 : expressions simples, liste fermée de règles sûres.
   // Absentes ou vides : l'élément bouge comme avant, schéma compatible.
   expressions: z.array(schemaExpression).max(8).default([]),
+  // Étape 26 : collage à une piste de suivi de mouvement de la scène.
+  // Seulement au niveau le plus haut et sans parent, car la piste est en
+  // % du cadre. Absent : l'élément bouge comme avant.
+  suivi: schemaSuiviElement.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -740,6 +841,12 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         }
       }
       if (profondeur > 5) erreurs.push(`${e.id} : groupes imbriqués trop profondément (5 niveaux au plus)`);
+      // Étape 26 : la piste est en % du cadre, le collage vaut donc au
+      // niveau le plus haut, sans parent ni groupe contenant.
+      if (e.suivi && profondeur > 1)
+        erreurs.push(`${e.id} : suivi de mouvement seulement au niveau le plus haut, pas dans un groupe`);
+      if (e.suivi && e.parent)
+        erreurs.push(`${e.id} : suivi de mouvement et parent en même temps refusés, choisis l'un des deux`);
       if (e.parent) {
         if (e.parent === e.id) erreurs.push(`${e.id} : un élément ne peut pas être son propre parent`);
         else if (!parId.has(e.parent))
@@ -807,6 +914,12 @@ export const schemaContenuSceneLibre = z
     // Étape 24 : flou de mouvement par défaut de tous les éléments.
     // Un élément avec son propre flouMouvement garde le sien.
     flouMouvement: schemaFlouMouvement.optional(),
+    // Étape 26 : vidéo de fond derrière les éléments. Absente : fond de
+    // couleur, comme avant.
+    videoFond: schemaVideoFond.optional(),
+    // Étape 26 : pistes de suivi de mouvement, réutilisables par
+    // plusieurs éléments collés par leur champ suivi.
+    pistesSuivi: z.array(schemaPisteSuivi).max(8).default([]),
   })
   .superRefine((contenu, ctx) => {
     for (const message of erreursSceneLibre(contenu.elements))
@@ -827,6 +940,50 @@ export const schemaContenuSceneLibre = z
           message: `flou de mouvement de scène sur ${dessines} éléments, 60 au plus (plafond technique pour le téléphone) : pose le flou sur les seuls éléments rapides`,
         });
     }
+    // Étape 26 : pistes de suivi. Ids uniques, points dans l'ordre du
+    // temps sans doublon de moment, collages vers une piste existante.
+    // Caméra et vidéo de fond ensemble sont refusées : la caméra déplace
+    // les éléments, pas la vidéo, un élément collé quitterait son point.
+    if (contenu.videoFond && contenu.camera && contenu.camera.imagesCles.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["camera"],
+        message: "caméra de scène et vidéo de fond ensemble refusées : la caméra déplace les éléments, pas la vidéo, le suivi quitterait son point. Retire la caméra ou la vidéo de fond",
+      });
+    const idsPistes = new Set<string>();
+    for (const piste of contenu.pistesSuivi) {
+      if (idsPistes.has(piste.id))
+        ctx.addIssue({ code: "custom", path: ["pistesSuivi"], message: `piste de suivi en double : ${piste.id}` });
+      idsPistes.add(piste.id);
+      for (let i = 1; i < piste.points.length; i++) {
+        if (piste.points[i].t <= piste.points[i - 1].t) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["pistesSuivi"],
+            message: `piste ${piste.id} : points dans l'ordre du temps, un seul point par moment`,
+          });
+          break;
+        }
+      }
+      if (piste.etat === "a-analyser" && !contenu.videoFond)
+        ctx.addIssue({
+          code: "custom",
+          path: ["pistesSuivi"],
+          message: `piste ${piste.id} à analyser sans vidéo de fond : pose videoFond, l'analyse se lance dans l'éditeur`,
+        });
+    }
+    const verifierCollages = (niveau: ElementLibre[]) => {
+      for (const e of niveau) {
+        if (e.suivi && !idsPistes.has(e.suivi.piste))
+          ctx.addIssue({
+            code: "custom",
+            path: ["elements"],
+            message: `${e.id} : piste de suivi introuvable : ${e.suivi.piste}`,
+          });
+        verifierCollages(e.enfants);
+      }
+    };
+    verifierCollages(contenu.elements);
   });
 export type ContenuSceneLibre = z.infer<typeof schemaContenuSceneLibre>;
 

@@ -710,7 +710,7 @@ const Editeur: React.FC<{ projetId: string; retour: () => void; ouvrirProjet: (i
           fermer={() => setFeuille(null)}
         >
           {feuille === "reglages" && planChoisi ? (
-            <ReglagesPlan plan={planChoisi} memoriser={memoriser} modifier={(f) => modifierPlan(planChoisi.id, f, true)} />
+            <ReglagesPlan plan={planChoisi} format={projet.format} memoriser={memoriser} modifier={(f) => modifierPlan(planChoisi.id, f, true)} />
           ) : null}
           {feuille === "reglages" && calqueChoisi ? (
             <ReglagesCalque calque={calqueChoisi} memoriser={memoriser} modifier={(f) => modifierCalque(calqueChoisi.id, f, true)} />
@@ -1380,7 +1380,7 @@ const Reglages3D: React.FC<{
   );
 };
 
-const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, memoriser, modifier }) => {
+const ReglagesPlan: React.FC<{ plan: Plan; format: Projet["format"]; memoriser: () => void; modifier: (f: (p: Plan) => void) => void }> = ({ plan, format, memoriser, modifier }) => {
   const c = plan.contenu;
   return (
     <>
@@ -1425,7 +1425,7 @@ const ReglagesPlan: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f: 
       ) : c.type === "3d" ? (
         <Reglages3D contenu={c} memoriser={memoriser} modifier={modifier} />
       ) : c.type === "scene-libre" ? (
-        <ReglagesSceneLibre contenu={c} memoriser={memoriser} modifier={modifier} />
+        <ReglagesSceneLibre contenu={c} format={format} dureePlan={plan.duree} memoriser={memoriser} modifier={modifier} />
       ) : (
         <>
           <label>Lien du fichier</label>
