@@ -4,6 +4,7 @@ import { Montage } from "../../src/Montage";
 import { FPS, dimensions, verifierProjet, type Projet } from "../../src/projet";
 import { Icone } from "./Icone";
 import "./accueil.css";
+import "./accueil2.css";
 import { Espace } from "./Espace";
 import { NICHES } from "../../src/styles";
 
