@@ -130,8 +130,103 @@ export const schemaImageCle = z.object({
 // % du cadre. Pour une ligne ou une flèche, x et y sont le départ, x2 et y2
 // l'arrivée. Chaque élément a ses propres images clés : leurs x et y sont des
 // décalages en % ajoutés à la position de l'élément.
-export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "trace", "compteur", "groupe"] as const;
+export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "trace", "compteur", "groupe", "particules"] as const;
 export type TypeElementLibre = (typeof TYPES_ELEMENT_LIBRE)[number];
+
+
+// Étape 22 : particules et effets de lumière.
+//
+// Un élément de type particules est un émetteur : x et y sont son centre en
+// % du cadre, largeur et hauteur la zone d'émission en % du cadre, couleur
+// la couleur des particules. Le champ particules règle l'effet. Tous ses
+// réglages sont facultatifs : ceux qui manquent prennent les valeurs du
+// préréglage choisi (poussière, étincelles, pluie, neige, personnalisé),
+// listées dans src/sceneLibreLogique.ts. L'IA peut donc poser
+// { type: "particules", particules: { effet: "pluie" } } et obtenir de la
+// pluie, puis régler finement ce qu'elle veut.
+//
+// Unités : vitesse en % de hauteur du cadre par seconde, direction en
+// degrés (0 vers la droite, 90 vers le bas, -90 vers le haut), gravité en
+// % de hauteur par seconde carrée (positive vers le bas), vent en % de
+// hauteur par seconde vers la droite (négatif vers la gauche), taille en
+// px sur un cadre de 1080 de large, durée de vie en secondes.
+// La graine rend le tirage déterministe : même graine, même instant, mêmes
+// particules dans l'aperçu du téléphone, dans render_frame et dans
+// l'export. Aucun hasard au moment du rendu.
+//
+// Plafonds, choix techniques pour garder l'aperçu fluide sur téléphone :
+// 240 particules au plus par émetteur, 600 au plus dans toute la scène
+// (contrôlé dans erreursSceneLibre), débit 120 par seconde au plus.
+// Chaque particule est un cercle ou un trait SVG, sans image ni WebGL.
+export const EFFETS_PARTICULES = ["poussiere", "etincelles", "pluie", "neige", "personnalise"] as const;
+export type EffetParticules = (typeof EFFETS_PARTICULES)[number];
+
+export const schemaParticules = z.object({
+  effet: z.enum(EFFETS_PARTICULES).default("poussiere"),
+  // Nombre de particules vivantes au plus. Plafond technique : 240.
+  nombre: z.number().int().min(1).max(240).optional(),
+  // Particules nées par seconde. Plafond technique : 120.
+  debit: z.number().min(1).max(120).optional(),
+  vitesse: z.number().min(0).max(200).optional(),
+  direction: z.number().min(-360).max(360).optional(),
+  // Écart de direction tiré au hasard, en degrés. 360 : dans tous les sens.
+  dispersion: z.number().min(0).max(360).optional(),
+  gravite: z.number().min(-100).max(100).optional(),
+  vent: z.number().min(-100).max(100).optional(),
+  taille: z.number().min(1).max(40).optional(),
+  // Deuxième couleur, mélangée à la couleur de l'élément. Absente : une seule.
+  couleur2: couleurHex.optional(),
+  opacite: z.number().min(0).max(1).optional(),
+  dureeVie: z.number().min(0.1).max(20).optional(),
+  // Balancement latéral, en % du cadre. La neige et la poussière en ont un.
+  balancement: z.number().min(0).max(10).optional(),
+  // Graine du tirage déterministe. Même graine, même image.
+  graine: z.number().int().min(0).max(999999).default(1),
+  // Début de l'émission, en secondes depuis le début du plan. En boucle,
+  // l'effet est déjà plein au début, comme une pluie déjà tombée.
+  debut: moment.default(0),
+  // Durée pendant laquelle des particules naissent. Absente : sans fin
+  // en boucle, ou le temps de naître toutes les particules sinon.
+  dureeEmission: duree.optional(),
+  // Boucle : les particules renaissent sans fin. Sans boucle : une seule
+  // salve, par exemple une explosion d'étincelles à un moment précis.
+  boucle: z.boolean().optional(),
+});
+export type Particules = z.infer<typeof schemaParticules>;
+
+// Nombre de particules par défaut de chaque préréglage, pour le plafond
+// de scène ci-dessous. Les réglages complets des préréglages vivent dans
+// src/sceneLibreLogique.ts (REGLAGES_PARTICULES_DEFAUT), testés ensemble
+// par scripts/test-scene-libre.mjs pour ne pas diverger.
+export const NOMBRE_PARTICULES_DEFAUT: Record<EffetParticules, number> = {
+  poussiere: 60,
+  etincelles: 90,
+  pluie: 180,
+  neige: 120,
+  personnalise: 80,
+};
+
+// Étape 22 : lueur autour d'un élément, comme un halo de lumière.
+// rayon en px sur 1080 de large, intensité de 0 à 1. Couleur absente :
+// la couleur de l'élément. Vaut pour tous les types sauf le groupe, qui
+// ne se dessine pas lui-même : pose la lueur sur ses enfants.
+export const schemaLueur = z.object({
+  couleur: couleurHex.optional(),
+  rayon: z.number().min(0).max(120).default(24),
+  intensite: z.number().min(0).max(1).default(0.7),
+});
+export type Lueur = z.infer<typeof schemaLueur>;
+
+// Étape 22 : ombre portée réglable d'un élément. Décalages et flou en px
+// sur 1080 de large, opacité de 0 à 1. Mêmes remarques que la lueur.
+export const schemaOmbre = z.object({
+  couleur: couleurHex.default("#000000"),
+  decalageX: z.number().min(-80).max(80).default(0),
+  decalageY: z.number().min(-80).max(80).default(10),
+  flou: z.number().min(0).max(80).default(12),
+  opacite: z.number().min(0).max(1).default(0.45),
+});
+export type Ombre = z.infer<typeof schemaOmbre>;
 
 export const schemaElementLibre = z.object({
   id: z.string().min(1).max(60),
@@ -186,6 +281,12 @@ export const schemaElementLibre = z.object({
   // Sans caméra, ou caméra au repos, la profondeur ne change rien à l'image.
   // La profondeur d'un groupe ou d'un parent s'ajoute à celle de l'enfant.
   profondeur: z.number().min(-2).max(2).default(0),
+  // Étape 22 : réglages de l'émetteur, pour le type particules. Absent sur
+  // un élément particules : préréglage poussière. Ignoré pour les autres types.
+  particules: schemaParticules.optional(),
+  // Étape 22 : lueur et ombre portée, pour tous les types sauf le groupe.
+  lueur: schemaLueur.optional(),
+  ombre: schemaOmbre.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -212,6 +313,9 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   const erreurs: string[] = [];
   const ids = new Set<string>();
   let total = 0;
+  // Étape 22 : plafond technique de particules dans toute la scène,
+  // pour garder l'aperçu fluide sur téléphone.
+  let totalParticules = 0;
   const visiter = (niveau: ElementLibre[], profondeur: number) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
     for (const e of niveau) {
@@ -220,6 +324,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
       ids.add(e.id);
       if (e.type === "groupe" && e.enfants.length === 0)
         erreurs.push(`groupe ${e.id} sans enfant : un groupe contient au moins un élément`);
+      if (e.type === "particules")
+        totalParticules += e.particules?.nombre ?? NOMBRE_PARTICULES_DEFAUT[e.particules?.effet ?? "poussiere"];
       if (e.type !== "groupe" && e.enfants.length > 0)
         erreurs.push(`${e.id} : seuls les groupes contiennent des enfants`);
       if (profondeur > 5) erreurs.push(`${e.id} : groupes imbriqués trop profondément (5 niveaux au plus)`);
@@ -245,6 +351,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   };
   visiter(elements, 1);
   if (total > 300) erreurs.push(`scène trop grande : ${total} éléments, 300 au plus`);
+  if (totalParticules > 600)
+    erreurs.push(`trop de particules : ${totalParticules} dans la scène, 600 au plus (plafond technique pour le téléphone)`);
   return erreurs;
 };
 

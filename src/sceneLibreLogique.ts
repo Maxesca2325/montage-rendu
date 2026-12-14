@@ -2,7 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
-import type { CameraScene, ElementLibre, ImageCle, ImageCleCamera } from "./projet";
+import type { CameraScene, EffetParticules, ElementLibre, ImageCle, ImageCleCamera } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -373,3 +373,250 @@ export const sceneAplatie = (
 /** Nombre total d'éléments, enfants des groupes compris. */
 export const compterElements = (elements: ElementLibre[]): number =>
   elements.reduce((total, e) => total + 1 + compterElements(e.enfants ?? []), 0);
+
+// Étape 22 : particules et effets de lumière.
+//
+// L'émetteur est un élément libre comme les autres : parentage, groupe,
+// images clés et caméra passent par aplatirElements et appliquerCamera,
+// donc la position finale de l'émetteur arrive ici dans plat. Les
+// particules naissent dans sa zone (largeur et hauteur en % du cadre),
+// vivent dureeVie secondes, puis renaissent si boucle est vrai.
+//
+// Tout est déterministe : le tirage de chaque particule vient d'un hachage
+// de la graine, de son numéro et de son cycle de vie. Aucun Math.random,
+// aucun état gardé entre deux images. Même graine et même instant donnent
+// exactement la même image dans l'aperçu du téléphone, dans render_frame
+// et dans l'export, et on peut sauter à n'importe quel instant du plan.
+//
+// Plafonds techniques pour le téléphone, posés dans le schéma : 240
+// particules par émetteur, 600 dans la scène, débit 120 par seconde.
+// Le calcul ici est une formule directe par particule, sans simulation
+// image par image, donc le coût ne grandit pas avec la durée du plan.
+
+export type ReglagesParticules = {
+  effet: EffetParticules;
+  nombre: number;
+  debit: number;
+  vitesse: number;
+  direction: number;
+  dispersion: number;
+  gravite: number;
+  vent: number;
+  taille: number;
+  couleur2?: string;
+  opacite: number;
+  dureeVie: number;
+  balancement: number;
+  graine: number;
+  debut: number;
+  dureeEmission?: number;
+  boucle: boolean;
+};
+
+
+// Valeurs de chaque préréglage quand un réglage n'est pas donné.
+// Ce sont des choix techniques et visuels, réglables un par un.
+// Le nombre par défaut est aussi dans src/projet.ts pour le plafond de
+// scène, les tests vérifient que les deux restent d'accord.
+export const REGLAGES_PARTICULES_DEFAUT: Record<
+  EffetParticules,
+  Omit<ReglagesParticules, "effet" | "couleur2" | "dureeEmission" | "graine" | "debut">
+> = {
+  poussiere: { nombre: 60, debit: 12, vitesse: 3, direction: -90, dispersion: 70, gravite: -1, vent: 1.5, taille: 5, opacite: 0.5, dureeVie: 5, balancement: 0.8, boucle: true },
+  etincelles: { nombre: 90, debit: 90, vitesse: 38, direction: -90, dispersion: 360, gravite: 55, vent: 0, taille: 4, opacite: 1, dureeVie: 1.1, balancement: 0, boucle: false },
+  pluie: { nombre: 180, debit: 120, vitesse: 65, direction: 82, dispersion: 4, gravite: 20, vent: -4, taille: 3, opacite: 0.55, dureeVie: 1.3, balancement: 0, boucle: true },
+  neige: { nombre: 120, debit: 40, vitesse: 9, direction: 90, dispersion: 25, gravite: 1.5, vent: 2, taille: 7, opacite: 0.9, dureeVie: 6, balancement: 1.2, boucle: true },
+  personnalise: { nombre: 80, debit: 30, vitesse: 15, direction: -90, dispersion: 60, gravite: 10, vent: 0, taille: 6, opacite: 0.9, dureeVie: 2.5, balancement: 0, boucle: true },
+};
+
+/** Réglages complets d'un émetteur : préréglage plus les valeurs données. */
+export const reglagesParticules = (element: ElementLibre): ReglagesParticules => {
+  const donne = element.particules;
+  const effet = donne?.effet ?? "poussiere";
+  const defaut = REGLAGES_PARTICULES_DEFAUT[effet];
+  return {
+    effet,
+    nombre: donne?.nombre ?? defaut.nombre,
+    debit: donne?.debit ?? defaut.debit,
+    vitesse: donne?.vitesse ?? defaut.vitesse,
+    direction: donne?.direction ?? defaut.direction,
+    dispersion: donne?.dispersion ?? defaut.dispersion,
+    gravite: donne?.gravite ?? defaut.gravite,
+    vent: donne?.vent ?? defaut.vent,
+    taille: donne?.taille ?? defaut.taille,
+    couleur2: donne?.couleur2,
+    opacite: donne?.opacite ?? defaut.opacite,
+    dureeVie: donne?.dureeVie ?? defaut.dureeVie,
+    balancement: donne?.balancement ?? defaut.balancement,
+    graine: donne?.graine ?? 1,
+    debut: donne?.debut ?? 0,
+    dureeEmission: donne?.dureeEmission,
+    boucle: donne?.boucle ?? defaut.boucle,
+  };
+};
+
+// Hachage entier déterministe vers [0, 1). Même entrée, même sortie,
+// sur toutes les plateformes : que des opérations entières 32 bits.
+const tirage = (graine: number, numero: number, cycle: number, sel: number): number => {
+  let h = (graine | 0) ^ Math.imul(numero + 1, 0x9e3779b1) ^ Math.imul(cycle + 1, 0x85ebca6b) ^ Math.imul(sel + 1, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+};
+
+export type Particule = {
+  // Position finale dans le cadre, en %.
+  x: number;
+  y: number;
+  // Diamètre en px sur un cadre de 1080 de large, échelle comprise.
+  taille: number;
+  // Longueur du trait en px sur 1080, pour la pluie et les étincelles.
+  longueur: number;
+  // Angle du trait à l'écran, en degrés, 0 vers la droite, 90 vers le bas.
+  angle: number;
+  opacite: number;
+  couleur: string;
+  forme: "cercle" | "trait";
+};
+
+/**
+ * Particules vivantes d'un émetteur aplati, à l'instant t du plan.
+ * La gravité et le vent restent dans le cadre de l'écran, même si
+ * l'émetteur tourne ou si la caméra zoome : la pluie tombe vers le bas.
+ */
+export const particulesA = (plat: ElementAplati, t: number, rapport = 9 / 16): Particule[] => {
+  const element = plat.element;
+  const r = reglagesParticules(element);
+  if (t < r.debut || plat.opacite <= 0) return [];
+  const nombre = Math.max(1, Math.min(240, Math.round(r.nombre)));
+  // Période d'un emplacement de particule : elle renaît au plus tôt à sa
+  // mort, et le débit étale les naissances. Si le débit demande plus que
+  // le nombre plafond, c'est le plafond qui gagne, choix technique.
+  const periode = Math.max(r.dureeVie, nombre / Math.max(1, r.debit));
+  const forme: Particule["forme"] = r.effet === "pluie" || r.effet === "etincelles" ? "trait" : "cercle";
+  const sortie: Particule[] = [];
+
+  for (let i = 0; i < nombre; i++) {
+    let age: number;
+    let cycle = 0;
+    if (r.boucle) {
+      // Décalage de naissance étalé par le débit, avec pré-remplissage :
+      // au début, l'effet est déjà plein, comme une pluie déjà tombée.
+      const ecoule = t - r.debut + i / Math.max(1, r.debit);
+      cycle = Math.floor(ecoule / periode);
+      age = ecoule - cycle * periode;
+      // Fin d'émission : plus aucune naissance après debut + dureeEmission.
+      if (r.dureeEmission !== undefined && t - age > r.debut + r.dureeEmission) continue;
+    } else {
+      const naissance = r.debut + i / Math.max(1, r.debit);
+      if (r.dureeEmission !== undefined && naissance > r.debut + r.dureeEmission) continue;
+      age = t - naissance;
+    }
+    if (age < 0 || age >= r.dureeVie) continue;
+
+    const u1 = tirage(r.graine, i, cycle, 1);
+    const u2 = tirage(r.graine, i, cycle, 2);
+    const u3 = tirage(r.graine, i, cycle, 3);
+    const u4 = tirage(r.graine, i, cycle, 4);
+    const u5 = tirage(r.graine, i, cycle, 5);
+
+    // Naissance dans la zone de l'émetteur, décalage en % du cadre.
+    let departX: number;
+    let departY: number;
+    if (r.effet === "pluie" || r.effet === "neige") {
+      departX = (u1 - 0.5) * element.largeur;
+      departY = -element.hauteur / 2;
+    } else if (r.effet === "etincelles") {
+      departX = (u1 - 0.5) * Math.min(element.largeur, 4);
+      departY = (u2 - 0.5) * Math.min(element.hauteur, 4);
+    } else {
+      departX = (u1 - 0.5) * element.largeur;
+      departY = (u2 - 0.5) * element.hauteur;
+    }
+    // La zone suit l'échelle et la rotation finales de l'émetteur.
+    const depart = poser(
+      { x: plat.x, y: plat.y },
+      { x: departX, y: departY },
+      plat.rotation,
+      plat.echelle,
+      rapport,
+    );
+
+    // Vitesse de départ, tournée avec l'émetteur. La vitesse est en % de
+    // hauteur par seconde : le x est divisé par le rapport pour garder
+    // l'angle juste à l'écran, quel que soit le format.
+    const angleDepart = ((r.direction + plat.rotation + (u3 - 0.5) * r.dispersion) * Math.PI) / 180;
+    const vitesse = r.vitesse * (0.55 + 0.9 * u4) * plat.echelle;
+    const vx = (Math.cos(angleDepart) * vitesse) / rapport;
+    const vy = Math.sin(angleDepart) * vitesse;
+
+    // Balancement latéral de la neige et de la poussière.
+    const balancement = r.balancement
+      ? (Math.sin(age * (1.2 + u5) + u5 * Math.PI * 2) * r.balancement * plat.echelle) / rapport
+      : 0;
+
+    const x = depart.x + vx * age + ((r.vent * plat.echelle) / rapport) * age + balancement;
+    const y = depart.y + vy * age + 0.5 * r.gravite * plat.echelle * age * age;
+
+    // Vitesse à l'écran maintenant, pour orienter les traits.
+    const vxEcran = vx * rapport + r.vent * plat.echelle;
+    const vyEcran = vy + r.gravite * plat.echelle * age;
+    const angle = (Math.atan2(vyEcran, vxEcran) * 180) / Math.PI;
+    const vitesseEcran = Math.hypot(vxEcran, vyEcran);
+
+    // Apparition et disparition douces sur la durée de vie.
+    const fondu = Math.min(
+      1,
+      age / Math.max(0.01, 0.15 * r.dureeVie),
+      (r.dureeVie - age) / Math.max(0.01, 0.35 * r.dureeVie),
+    );
+    const opacite = Math.max(0, Math.min(1, r.opacite * fondu)) * plat.opacite;
+    if (opacite <= 0.003) continue;
+
+    const taille = r.taille * (0.5 + u5) * plat.echelle;
+    sortie.push({
+      x,
+      y,
+      taille,
+      // Trait de pluie ou d'étincelle : plus la particule va vite, plus
+      // le trait est long. Choix visuel, borné pour rester lisible.
+      longueur: forme === "trait" ? Math.min(90, Math.max(taille * 2, vitesseEcran * 0.55)) : taille,
+      angle,
+      opacite,
+      couleur: r.couleur2 && u2 < 0.5 ? r.couleur2 : element.couleur,
+      forme,
+    });
+  }
+  return sortie;
+};
+
+/** Couleur #rrggbb avec une opacité, au format rgba pour CSS et SVG. */
+export const couleurAvecOpacite = (hex: string, opacite: number): string => {
+  const m = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(hex);
+  if (!m) return hex;
+  const a = Math.max(0, Math.min(1, opacite));
+  return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${a.toFixed(3)})`;
+};
+
+/**
+ * Filtre CSS de lueur et d'ombre portée d'un élément, ou undefined.
+ * k convertit les px sur 1080 vers la largeur réelle du cadre.
+ * L'aperçu serveur pose les mêmes réglages en feDropShadow SVG.
+ */
+export const filtreLumiere = (element: ElementLibre, k: number): string | undefined => {
+  const morceaux: string[] = [];
+  if (element.ombre) {
+    const o = element.ombre;
+    morceaux.push(
+      `drop-shadow(${(o.decalageX * k).toFixed(1)}px ${(o.decalageY * k).toFixed(1)}px ${(o.flou * k).toFixed(1)}px ${couleurAvecOpacite(o.couleur, o.opacite)})`,
+    );
+  }
+  if (element.lueur) {
+    const l = element.lueur;
+    morceaux.push(
+      `drop-shadow(0px 0px ${(l.rayon * k).toFixed(1)}px ${couleurAvecOpacite(l.couleur ?? element.couleur, l.intensite)})`,
+    );
+  }
+  return morceaux.length ? morceaux.join(" ") : undefined;
+};

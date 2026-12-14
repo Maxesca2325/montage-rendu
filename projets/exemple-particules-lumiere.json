@@ -1,0 +1,211 @@
+{
+  "calques": [],
+  "couleurs": {
+    "accent": "#1f3fe0",
+    "clair": "#efeeea",
+    "sombre": "#0b0d12"
+  },
+  "format": "9:16",
+  "pack": "decryptage",
+  "plans": [
+    {
+      "contenu": {
+        "elements": [
+          {
+            "couleur": "#f2e3b3",
+            "hauteur": 19,
+            "id": "lune",
+            "imagesCles": [
+              {
+                "courbe": "entree",
+                "opacite": 0,
+                "t": 0,
+                "y": 4
+              },
+              {
+                "opacite": 1,
+                "t": 1.2,
+                "y": 0
+              }
+            ],
+            "largeur": 34,
+            "lueur": {
+              "couleur": "#f2c94c",
+              "intensite": 0.75,
+              "rayon": 70
+            },
+            "ordre": 1,
+            "type": "cercle",
+            "x": 50,
+            "y": 34
+          },
+          {
+            "couleur": "#ffd98a",
+            "hauteur": 80,
+            "id": "poussiere",
+            "largeur": 96,
+            "ordre": 2,
+            "particules": {
+              "couleur2": "#efeeea",
+              "effet": "poussiere",
+              "graine": 22,
+              "nombre": 90
+            },
+            "type": "particules",
+            "x": 50,
+            "y": 45
+          },
+          {
+            "couleur": "#ffb347",
+            "hauteur": 6,
+            "id": "etincelles",
+            "largeur": 10,
+            "lueur": {
+              "couleur": "#ff9f1c",
+              "intensite": 0.8,
+              "rayon": 26
+            },
+            "ordre": 3,
+            "particules": {
+              "couleur2": "#fff3d6",
+              "debut": 1.4,
+              "effet": "etincelles",
+              "graine": 7
+            },
+            "type": "particules",
+            "x": 50,
+            "y": 34
+          },
+          {
+            "couleur": "#efeeea",
+            "id": "titre",
+            "largeur": 88,
+            "ombre": {
+              "couleur": "#000000",
+              "decalageX": 0,
+              "decalageY": 10,
+              "flou": 14,
+              "opacite": 0.6
+            },
+            "ordre": 4,
+            "tailleTexte": 58,
+            "texte": "Poussière, étincelles et lueur",
+            "texteDebut": 0.4,
+            "texteMode": "mot",
+            "textePas": 0.22,
+            "type": "texte",
+            "x": 50,
+            "y": 68
+          },
+          {
+            "couleur": "#c9cede",
+            "gras": false,
+            "id": "sous-titre",
+            "largeur": 84,
+            "ordre": 4,
+            "tailleTexte": 36,
+            "texte": "Même graine, même image partout",
+            "type": "texte",
+            "x": 50,
+            "y": 78
+          }
+        ],
+        "fond": "sombre",
+        "type": "scene-libre"
+      },
+      "duree": 5,
+      "id": "nuit"
+    },
+    {
+      "contenu": {
+        "elements": [
+          {
+            "couleur": "#9db8e8",
+            "hauteur": 104,
+            "id": "pluie",
+            "largeur": 110,
+            "ordre": 1,
+            "particules": {
+              "effet": "pluie",
+              "graine": 3
+            },
+            "type": "particules",
+            "x": 50,
+            "y": 50
+          },
+          {
+            "couleur": "#efeeea",
+            "id": "titre-pluie",
+            "largeur": 88,
+            "lueur": {
+              "couleur": "#5b8cff",
+              "intensite": 0.55,
+              "rayon": 34
+            },
+            "ombre": {
+              "couleur": "#000000",
+              "decalageX": 0,
+              "decalageY": 8,
+              "flou": 12,
+              "opacite": 0.55
+            },
+            "ordre": 2,
+            "tailleTexte": 72,
+            "texte": "La pluie tombe",
+            "type": "texte",
+            "x": 50,
+            "y": 42
+          }
+        ],
+        "fond": "sombre",
+        "type": "scene-libre"
+      },
+      "duree": 4,
+      "id": "pluie"
+    },
+    {
+      "contenu": {
+        "elements": [
+          {
+            "couleur": "#ffffff",
+            "hauteur": 104,
+            "id": "neige",
+            "largeur": 104,
+            "ordre": 1,
+            "particules": {
+              "effet": "neige",
+              "graine": 12
+            },
+            "type": "particules",
+            "x": 50,
+            "y": 50
+          },
+          {
+            "couleur": "#efeeea",
+            "id": "titre-neige",
+            "largeur": 88,
+            "ombre": {
+              "couleur": "#1c2b4a",
+              "decalageX": 0,
+              "decalageY": 10,
+              "flou": 16,
+              "opacite": 0.7
+            },
+            "ordre": 2,
+            "tailleTexte": 72,
+            "texte": "La neige flotte",
+            "type": "texte",
+            "x": 50,
+            "y": 46
+          }
+        ],
+        "fond": "sombre",
+        "type": "scene-libre"
+      },
+      "duree": 5,
+      "id": "neige"
+    }
+  ],
+  "titre": "Exemple particules et lumière, étape 22",
+  "version": 1
+}

@@ -1,7 +1,7 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, appliquerCamera, aplatirElements, arriveeTrait, clipRevelation, compterElements, elementsTries, facteurProfondeur, longueurTrace, progression, sceneAplatie, texteCompteur, unitesVisibles, valeursCamera, valeursElement } from "../src/sceneLibreLogique.ts";
-import { verifierProjet } from "../src/projet.ts";
+import { COURBES_LIBRES, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, clipRevelation, compterElements, couleurAvecOpacite, elementsTries, facteurProfondeur, filtreLumiere, longueurTrace, particulesA, progression, reglagesParticules, sceneAplatie, texteCompteur, unitesVisibles, valeursCamera, valeursElement } from "../src/sceneLibreLogique.ts";
+import { NOMBRE_PARTICULES_DEFAUT, verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 
 let echecs = 0;
@@ -287,6 +287,157 @@ if (ok21.ok) {
   const fondZoom = platCam(c21.elements, c21.camera, "fond-1", 2.6, 9 / 16);
   const fond0 = platCam(c21.elements, c21.camera, "fond-1", 0, 9 / 16);
   verifier("fond bouge moins que la carte", fondZoom.echelle < verdunZoom.echelle && fond0.echelle === 1);
+}
+
+
+// Étape 22 : particules et effets de lumière.
+const emetteur = (particules, extra = {}) => base("emetteur", {
+  type: "particules", x: 50, y: 50, largeur: 100, hauteur: 100,
+  couleur: "#ffd98a", particules, ...extra,
+});
+const platParticules = (elements, t, rapport = 9 / 16) =>
+  sceneAplatie(elements, undefined, t, rapport).find((e) => e.element.id === "emetteur");
+const particulesDe = (elements, t, rapport) => particulesA(platParticules(elements, t, rapport), t, rapport);
+
+// Préréglages : les nombres par défaut du schéma et de la logique d'accord.
+for (const effet of Object.keys(REGLAGES_PARTICULES_DEFAUT)) {
+  verifier(`préréglage ${effet} : nombre d'accord schéma et logique`,
+    REGLAGES_PARTICULES_DEFAUT[effet].nombre === NOMBRE_PARTICULES_DEFAUT[effet]);
+  verifier(`préréglage ${effet} sous le plafond par émetteur`,
+    REGLAGES_PARTICULES_DEFAUT[effet].nombre <= 240 && REGLAGES_PARTICULES_DEFAUT[effet].debit <= 120);
+}
+verifier("réglages absents : préréglage poussière",
+  reglagesParticules(emetteur(undefined)).effet === "poussiere" && reglagesParticules(emetteur(undefined)).nombre === 60);
+verifier("réglage donné gagne sur le préréglage",
+  reglagesParticules(emetteur({ effet: "pluie", nombre: 10 })).nombre === 10
+  && reglagesParticules(emetteur({ effet: "pluie", nombre: 10 })).vitesse === REGLAGES_PARTICULES_DEFAUT.pluie.vitesse);
+
+// Déterminisme : même graine et même instant, image identique au chiffre près.
+const pluie = [emetteur({ effet: "pluie", graine: 42 })];
+const pluieA = particulesDe(pluie, 1.37);
+const pluieB = particulesDe(pluie, 1.37);
+verifier("déterminisme : deux calculs identiques", JSON.stringify(pluieA) === JSON.stringify(pluieB) && pluieA.length > 50);
+verifier("autre graine, autre tirage",
+  JSON.stringify(particulesDe([emetteur({ effet: "pluie", graine: 43 })], 1.37)) !== JSON.stringify(pluieA));
+verifier("autre instant, les particules ont bougé",
+  JSON.stringify(particulesDe(pluie, 1.8)) !== JSON.stringify(pluieA));
+// Saut direct à un instant tardif, sans simuler les images d'avant.
+verifier("saut direct à 30 s : pluie toujours pleine", particulesDe(pluie, 30).length > 50);
+
+// Plafonds : jamais plus que le nombre demandé, même débit énorme.
+verifier("plafond nombre respecté",
+  particulesDe([emetteur({ effet: "personnalise", nombre: 20, debit: 120, dureeVie: 5, boucle: true })], 2).length <= 20);
+verifier("pluie sous son plafond", pluieA.length <= 180);
+
+// Pluie : traits qui tombent, orientés vers le bas, dans le cadre au départ.
+verifier("pluie en traits vers le bas", pluieA.every((pt) => pt.forme === "trait" && pt.angle > 45 && pt.angle < 135));
+verifier("pluie visible dans le cadre", pluieA.filter((pt) => pt.y >= 0 && pt.y <= 100).length > 80);
+// Neige : cercles lents, poussière : cercles qui flottent.
+const neige = particulesDe([emetteur({ effet: "neige", graine: 5 })], 3);
+verifier("neige en cercles", neige.length > 40 && neige.every((pt) => pt.forme === "cercle"));
+const poussiere = particulesDe([emetteur({ effet: "poussiere", graine: 5 })], 2);
+verifier("poussière en cercles discrets", poussiere.length > 20 && poussiere.every((pt) => pt.forme === "cercle" && pt.opacite <= 0.5));
+
+// Étincelles sans boucle : rien avant, salve pendant, rien après la vie.
+const etincelles = [emetteur({ effet: "etincelles", debut: 1, graine: 9 })];
+verifier("étincelles : rien avant le début", particulesDe(etincelles, 0.5).length === 0);
+const salve = particulesDe(etincelles, 1.5);
+verifier("étincelles : salve en traits", salve.length > 30 && salve.every((pt) => pt.forme === "trait"));
+verifier("étincelles : retombées après leur vie", particulesDe(etincelles, 4).length === 0);
+// Gravité : les étincelles montent puis redescendent sous le centre.
+const monte = particulesDe(etincelles, 1.25);
+const retombe = particulesDe(etincelles, 2.05);
+const yMoyen = (liste) => liste.reduce((t, pt) => t + pt.y, 0) / Math.max(1, liste.length);
+verifier("gravité : les étincelles redescendent", yMoyen(retombe) > yMoyen(monte));
+// Durée d'émission : les naissances s'arrêtent.
+verifier("durée d'émission coupe les naissances",
+  particulesDe([emetteur({ effet: "pluie", graine: 1, dureeEmission: 0.5 })], 3).length === 0);
+
+// Vent et direction : un vent fort pousse vers la droite.
+const sansVent = particulesDe([emetteur({ effet: "personnalise", graine: 4, vent: 0, vitesse: 0, gravite: 0, dispersion: 0 })], 1.5);
+const avecVent = particulesDe([emetteur({ effet: "personnalise", graine: 4, vent: 30, vitesse: 0, gravite: 0, dispersion: 0 })], 1.5);
+const xMoyen = (liste) => liste.reduce((t, pt) => t + pt.x, 0) / Math.max(1, liste.length);
+verifier("vent pousse vers la droite", xMoyen(avecVent) > xMoyen(sansVent) + 5);
+// Deux couleurs mélangées.
+const deuxCouleurs = particulesDe([emetteur({ effet: "poussiere", graine: 8, couleur2: "#ffffff" })], 2);
+verifier("deuxième couleur mélangée",
+  deuxCouleurs.some((pt) => pt.couleur === "#ffffff") && deuxCouleurs.some((pt) => pt.couleur === "#ffd98a"));
+// Opacité de l'élément et échelle traversent les particules.
+const efface = [emetteur({ effet: "poussiere", graine: 2 }, {
+  imagesCles: [{ t: 0, x: 0, y: 0, echelle: 1, rotation: 0, opacite: 0, courbe: "lineaire" }],
+})];
+verifier("émetteur effacé : aucune particule", particulesDe(efface, 1).length === 0);
+// Parentage et caméra : l'émetteur suit, la pluie tombe toujours vers le bas.
+const familleParticules = [
+  base("p", { x: 20, y: 50 }),
+  emetteur({ effet: "pluie", graine: 6 }, { parent: "p", x: 0, y: 0 }),
+];
+const pluieParent = particulesA(sceneAplatie(familleParticules, undefined, 1, 9 / 16).find((e) => e.element.id === "emetteur"), 1, 9 / 16);
+verifier("émetteur parenté émet à la place du parent", pluieParent.length > 50 && xMoyen(pluieParent) < 45);
+const camZoomParticules = { imagesCles: [{ t: 0, x: 0, y: 0, zoom: 2, rotation: 0, courbe: "lineaire" }] };
+const pluieZoom = particulesA(sceneAplatie(pluie, camZoomParticules, 1.37, 9 / 16)[0], 1.37, 9 / 16);
+verifier("sous zoom caméra, particules plus grandes et toujours vers le bas",
+  pluieZoom.length > 50 && pluieZoom[0].taille > pluieA[0].taille && pluieZoom.every((pt) => pt.angle > 45 && pt.angle < 135));
+
+// Lueur et ombre : filtre CSS partagé, couleur avec opacité.
+verifier("couleur avec opacité", couleurAvecOpacite("#ff8000", 0.5) === "rgba(255, 128, 0, 0.500)");
+verifier("sans lueur ni ombre : pas de filtre", filtreLumiere(base("a"), 1) === undefined);
+const filtre = filtreLumiere(base("a", {
+  couleur: "#f2c94c",
+  lueur: { rayon: 30, intensite: 0.7 },
+  ombre: { couleur: "#000000", decalageX: 4, decalageY: 10, flou: 12, opacite: 0.45 },
+}), 0.5);
+verifier("filtre lueur et ombre", filtre.includes("drop-shadow(2.0px 5.0px 6.0px rgba(0, 0, 0, 0.450))")
+  && filtre.includes("drop-shadow(0px 0px 15.0px rgba(242, 201, 76, 0.700))"));
+
+// Schéma : émetteur valide, plafonds refusés, ancien projet toujours valide.
+verifier("émetteur pluie valide", verifierProjet(projetScene([
+  { id: "a", type: "particules", particules: { effet: "pluie", graine: 3 } },
+])).ok);
+verifier("nombre au-dessus du plafond refusé", !verifierProjet(projetScene([
+  { id: "a", type: "particules", particules: { effet: "pluie", nombre: 500 } },
+])).ok);
+verifier("débit au-dessus du plafond refusé", !verifierProjet(projetScene([
+  { id: "a", type: "particules", particules: { effet: "pluie", debit: 500 } },
+])).ok);
+verifier("effet inconnu refusé", !verifierProjet(projetScene([
+  { id: "a", type: "particules", particules: { effet: "confettis" } },
+])).ok);
+verifier("scène au-dessus de 600 particules refusée", !verifierProjet(projetScene([
+  { id: "a", type: "particules", particules: { effet: "pluie" } },
+  { id: "b", type: "particules", particules: { effet: "pluie" } },
+  { id: "c", type: "particules", particules: { effet: "pluie" } },
+  { id: "d", type: "particules", particules: { effet: "pluie" } },
+])).ok);
+verifier("lueur et ombre valides, défauts remplis", (() => {
+  const r = verifierProjet(projetScene([{ id: "a", type: "texte", texte: "Salut", lueur: {}, ombre: {} }]));
+  return r.ok && r.projet.plans[0].contenu.elements[0].lueur.rayon === 24
+    && r.projet.plans[0].contenu.elements[0].ombre.flou === 12;
+})());
+verifier("rayon de lueur hors bornes refusé", !verifierProjet(projetScene([
+  { id: "a", type: "cercle", lueur: { rayon: 500 } },
+])).ok);
+const ancien22 = verifierProjet(projetScene([{ id: "a", type: "cercle" }]));
+verifier("ancien projet sans particules ni lumière valide",
+  ancien22.ok && ancien22.projet.plans[0].contenu.elements[0].particules === undefined
+  && ancien22.projet.plans[0].contenu.elements[0].lueur === undefined);
+
+// Exemple de l'étape 22 : valide, chaque plan émet vraiment, déterminisme.
+const exemple22 = JSON.parse(readFileSync(new URL("../projets/exemple-particules-lumiere.json", import.meta.url), "utf8"));
+const ok22 = verifierProjet(exemple22);
+verifier("exemple particules et lumière valide", ok22.ok, ok22.ok ? "" : ok22.erreurs.join(" ; "));
+if (ok22.ok) {
+  for (const [index, t] of [[0, 2], [1, 1.5], [2, 2.5]]) {
+    const c = ok22.projet.plans[index].contenu;
+    const plats = sceneAplatie(c.elements, c.camera, t, 9 / 16);
+    const total = plats.filter((pl) => pl.element.type === "particules")
+      .reduce((somme, pl) => somme + particulesA(pl, t, 9 / 16).length, 0);
+    verifier(`exemple plan ${index + 1} : particules vivantes`, total > 40, `${total} particules`);
+  }
+  const c0 = ok22.projet.plans[0].contenu;
+  const lune = c0.elements.find((e) => e.id === "lune");
+  verifier("exemple : lune avec lueur, titre avec ombre",
+    !!lune.lueur && !!c0.elements.find((e) => e.id === "titre").ombre);
 }
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe");

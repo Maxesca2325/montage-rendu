@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Img, useCurrentFrame, useVideoConfig } from "remotion";
 import { FPS, type ContenuSceneLibre, type Couleurs } from "./projet";
 import { TEXTE } from "./animations";
-import { clipRevelation, longueurTrace, progression, sceneAplatie, texteCompteur, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
+import { clipRevelation, filtreLumiere, longueurTrace, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles, type ElementAplati } from "./sceneLibreLogique";
 
 // Étape 15 : rendu d'une scène libre composée par l'IA. Div et SVG seulement,
 // donc identique dans l'aperçu du téléphone et dans l'export. Les positions
@@ -20,6 +20,8 @@ const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) =
     position: "absolute",
     opacity: plat.opacite,
     transform: `translate(-50%, -50%) scale(${plat.echelle}) rotate(${plat.rotation}deg)`,
+    // Étape 22 : lueur et ombre portée, mêmes réglages que l'aperçu serveur.
+    filter: filtreLumiere(element, k),
   };
 
   if (element.type === "trace") {
@@ -29,7 +31,7 @@ const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) =
     const p = progression(t, element.dessin);
     return (
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, opacity: plat.opacite }}>
+        style={{ position: "absolute", inset: 0, opacity: plat.opacite, filter: filtreLumiere(element, k) }}>
         <polyline points={pts.map((pt) => `${pt.x},${pt.y}`).join(" ")} fill="none"
           stroke={element.couleur} strokeWidth={element.epaisseur * k * plat.echelle}
           strokeLinecap="round" strokeLinejoin="round"
@@ -56,13 +58,48 @@ const ElementVue: React.FC<{ plat: ElementAplati; t: number }> = ({ plat, t }) =
         width={width}
         height={height}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ position: "absolute", inset: 0, opacity: plat.opacite }}
+        style={{ position: "absolute", inset: 0, opacity: plat.opacite, filter: filtreLumiere(element, k) }}
       >
         <line x1={ax} y1={ay} x2={bx} y2={by} stroke={element.couleur} strokeWidth={element.epaisseur * k * plat.echelle} strokeLinecap="round"
           strokeDasharray={longueur} strokeDashoffset={longueur * (1 - p)} />
         {element.type === "fleche" && p > 0.98 ? (
           <polygon points={`${bx},${by} ${p1x},${p1y} ${p2x},${p2y}`} fill={element.couleur} />
         ) : null}
+      </svg>
+    );
+  }
+
+
+  // Étape 22 : émetteur de particules. Les positions viennent de
+  // particulesA, la même fonction pure que l'aperçu serveur : même
+  // graine, même instant, même image. Un seul SVG pour tout l'émetteur.
+  if (element.type === "particules") {
+    const particules = particulesA(plat, t, width / height);
+    if (!particules.length) return null;
+    return (
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, filter: filtreLumiere(element, k) }}
+      >
+        {particules.map((pt, i) => {
+          const px = (pt.x / 100) * width;
+          const py = (pt.y / 100) * height;
+          if (pt.forme === "trait") {
+            const rad = (pt.angle * Math.PI) / 180;
+            const longueur = pt.longueur * k;
+            return (
+              <line key={i} x1={px - Math.cos(rad) * longueur} y1={py - Math.sin(rad) * longueur}
+                x2={px} y2={py} stroke={pt.couleur} strokeWidth={Math.max(1, pt.taille * k)}
+                strokeLinecap="round" opacity={pt.opacite} />
+            );
+          }
+          return (
+            <circle key={i} cx={px} cy={py} r={Math.max(0.5, (pt.taille / 2) * k)}
+              fill={pt.couleur} opacity={pt.opacite} />
+          );
+        })}
       </svg>
     );
   }

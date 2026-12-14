@@ -5,7 +5,7 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { ImageCle, Plan, Projet } from "../src/projet";
 import { ANIMATIONS_CATALOGUE } from "../src/animationsCatalogue";
 import { POLICE_GRASSE, POLICE_NORMALE } from "./policeApercu";
-import { COURBES_LIBRES, clipRevelation, longueurTrace, progression, sceneAplatie, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
+import { COURBES_LIBRES, clipRevelation, longueurTrace, particulesA, progression, sceneAplatie, texteCompteur, unitesVisibles } from "../src/sceneLibreLogique";
 
 let wasmInit: Promise<void> | null = null;
 
@@ -204,7 +204,10 @@ export async function rendreApercuPng(
     // groupes compris, pour que l'aperçu montre la vraie image.
     // Étape 21 : la caméra de scène et la parallaxe passent par le même
     // sceneAplatie que le rendu, donc même cadrage dans render_frame.
-    return sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h).map((plat) => {
+    // Étape 22 : filtres de lueur et d'ombre portée, mêmes réglages que
+    // le rendu Remotion, posés en feDropShadow SVG.
+    const filtres: string[] = [];
+    const dessiner = (plat: ReturnType<typeof sceneAplatie>[number]): string => {
       const e = plat.element;
       const cxE = (plat.x / 100) * w;
       const cyE = (plat.y / 100) * h;
@@ -231,6 +234,24 @@ export async function rendreApercuPng(
       }
       const lw = (e.largeur / 100) * w;
       const lh = (e.hauteur / 100) * h;
+      // Étape 22 : émetteur de particules, même fonction pure que le
+      // rendu Remotion, donc même image à graine et instant égaux.
+      if (e.type === "particules") {
+        const particules = particulesA(plat, tDansPlan, w / h);
+        if (!particules.length) return "";
+        return `<g>${particules
+          .map((pt) => {
+            const px = (pt.x / 100) * w;
+            const py = (pt.y / 100) * h;
+            if (pt.forme === "trait") {
+              const rad = (pt.angle * Math.PI) / 180;
+              const longueur = pt.longueur * k;
+              return `<line x1="${(px - Math.cos(rad) * longueur).toFixed(1)}" y1="${(py - Math.sin(rad) * longueur).toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="${esc(pt.couleur)}" stroke-width="${Math.max(0.5, pt.taille * k).toFixed(1)}" stroke-linecap="round" opacity="${pt.opacite.toFixed(3)}"/>`;
+            }
+            return `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${Math.max(0.4, (pt.taille / 2) * k).toFixed(1)}" fill="${esc(pt.couleur)}" opacity="${pt.opacite.toFixed(3)}"/>`;
+          })
+          .join("")}</g>`;
+      }
       if (e.type === "rectangle" || e.type === "cercle") {
         const rx = e.type === "cercle" ? lw / 2 : e.rayon * k;
         return `<g opacity="${op}" transform="${trans}"><rect x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${esc(e.couleur)}"/></g>`;
@@ -248,7 +269,28 @@ export async function rendreApercuPng(
       const lignes = texteAffiche.split("\n");
       const taille = e.tailleTexte * k;
       return `<g opacity="${op}" transform="${trans}">${lignes.map((l, i) => `<text x="0" y="${((i - (lignes.length - 1) / 2) * taille * 1.12).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${taille.toFixed(1)}" font-weight="${e.gras ? 800 : 400}" fill="${esc(e.couleur)}">${esc(l)}</text>`).join("")}</g>`;
-    }).join("");
+    };
+    const morceaux = sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h)
+      .map((plat) => {
+        const inner = dessiner(plat);
+        if (!inner) return "";
+        const e = plat.element;
+        if (!e.lueur && !e.ombre) return inner;
+        const id = `lumiere-${filtres.length}`;
+        const ombres: string[] = [];
+        if (e.ombre)
+          ombres.push(
+            `<feDropShadow dx="${(e.ombre.decalageX * k).toFixed(1)}" dy="${(e.ombre.decalageY * k).toFixed(1)}" stdDeviation="${((e.ombre.flou * k) / 2).toFixed(1)}" flood-color="${esc(e.ombre.couleur)}" flood-opacity="${e.ombre.opacite}"/>`,
+          );
+        if (e.lueur)
+          ombres.push(
+            `<feDropShadow dx="0" dy="0" stdDeviation="${((e.lueur.rayon * k) / 2).toFixed(1)}" flood-color="${esc(e.lueur.couleur ?? e.couleur)}" flood-opacity="${e.lueur.intensite}"/>`,
+          );
+        filtres.push(`<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%">${ombres.join("")}</filter>`);
+        return `<g filter="url(#${id})">${inner}</g>`;
+      })
+      .join("");
+    return (filtres.length ? `<defs>${filtres.join("")}</defs>` : "") + morceaux;
   })() : "";
 
   const guidesSvg = estVertical

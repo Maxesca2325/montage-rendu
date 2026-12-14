@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { COURBES_NOMS, FONDS_3D, type ContenuSceneLibre, type ElementLibre, type Fond3D, type ImageCleCamera, type Plan } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type EffetParticules, type ElementLibre, type Fond3D, type ImageCleCamera, type Particules, type Plan } from "../../src/projet";
+import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { Curseur } from "./Effets";
 
 // Étape 18 : retouche d'une scène libre dans l'éditeur. Liste des éléments,
@@ -13,6 +14,10 @@ import { Curseur } from "./Effets";
 // clés une par une (zoom, centre visé, rotation, courbe), et la profondeur
 // de chaque élément pour la parallaxe. Les images clés des éléments et de
 // la caméra restent intactes : on règle des valeurs, on ne casse rien.
+// Étape 22 : particules et lumière. On ajoute un émetteur, on choisit
+// poussière, étincelles, pluie, neige ou personnalisé, puis on règle
+// nombre, débit, vitesse, gravité, vent, taille et durée de vie aux
+// curseurs. Lueur et ombre portée se posent sur l'élément choisi.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -24,6 +29,15 @@ const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   trace: "Tracé",
   compteur: "Compteur",
   groupe: "Groupe",
+  particules: "Particules",
+};
+
+const NOMS_EFFETS: Record<EffetParticules, string> = {
+  poussiere: "Poussière",
+  etincelles: "Étincelles",
+  pluie: "Pluie",
+  neige: "Neige",
+  personnalise: "Personnalisé",
 };
 
 const NOMS_FONDS: Record<Fond3D, string> = {
@@ -182,6 +196,36 @@ export const ReglagesSceneLibre: React.FC<{
       );
     });
     setChoisi(nouvelId);
+  };
+
+  // Étape 22 : ajoute un émetteur de particules, poussière par défaut,
+  // zone large au centre. L'effet et les réglages se changent ensuite.
+  const ajouterParticules = () => {
+    memoriser();
+    const nouvelId = `particules-${Math.random().toString(36).slice(2, 8)}`;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      p.contenu.elements.push({
+        ...nouvelElementTexte(nouvelId, Math.max(0, ...p.contenu.elements.map((e) => e.ordre)) + 1),
+        type: "particules",
+        texte: "Particules",
+        largeur: 90,
+        hauteur: 80,
+        couleur: "#ffd98a",
+        particules: { effet: "poussiere", graine: 1, debut: 0 },
+      });
+    });
+    setChoisi(nouvelId);
+  };
+
+  // Réglages de l'émetteur choisi, valeurs du préréglage comprises.
+  const changerParticules = (patch: Partial<Particules>) => {
+    if (!element) return;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element.id);
+      if (cible) cible.particules = { effet: "poussiere", graine: 1, debut: 0, ...cible.particules, ...patch };
+    });
   };
 
   // Met l'élément choisi dans un groupe neuf, à sa place : le groupe prend
@@ -392,6 +436,7 @@ export const ReglagesSceneLibre: React.FC<{
           </button>
         ))}
         <button onClick={ajouterTexte}>+ Texte</button>
+        <button onClick={ajouterParticules}>+ Particules</button>
       </div>
 
       {element ? (
@@ -481,6 +526,136 @@ export const ReglagesSceneLibre: React.FC<{
             fond, bouge moins. -2 : collé à l'écran, parfait pour un titre fixe pendant un zoom. Sans
             caméra, elle ne change rien.
           </p>
+
+
+          {element.type === "particules" ? (
+            <>
+              <label>Effet de particules</label>
+              <div className="puces">
+                {EFFETS_PARTICULES.map((effet) => (
+                  <button
+                    key={effet}
+                    className={(element.particules?.effet ?? "poussiere") === effet ? "actif" : ""}
+                    onClick={() => {
+                      memoriser();
+                      // Changer d'effet repart des valeurs du préréglage,
+                      // la graine et le début sont gardés.
+                      changerParticules({
+                        effet,
+                        nombre: undefined,
+                        debit: undefined,
+                        vitesse: undefined,
+                        direction: undefined,
+                        dispersion: undefined,
+                        gravite: undefined,
+                        vent: undefined,
+                        taille: undefined,
+                        opacite: undefined,
+                        dureeVie: undefined,
+                        balancement: undefined,
+                        boucle: undefined,
+                      });
+                    }}
+                  >
+                    {NOMS_EFFETS[effet]}
+                  </button>
+                ))}
+              </div>
+              {(() => {
+                const r = reglagesParticules(element);
+                return (
+                  <>
+                    <Curseur libelle="Nombre de particules" valeur={r.nombre} min={5} max={240} pas={5} memoriser={memoriser} changer={(v) => changerParticules({ nombre: Math.round(v) })} />
+                    <Curseur libelle="Débit par seconde" valeur={r.debit} min={1} max={120} pas={1} memoriser={memoriser} changer={(v) => changerParticules({ debit: Math.round(v) })} />
+                    <Curseur libelle="Vitesse" valeur={r.vitesse} min={0} max={120} pas={1} memoriser={memoriser} changer={(v) => changerParticules({ vitesse: v })} />
+                    <Curseur libelle="Direction (°)" valeur={r.direction} min={-180} max={180} pas={5} memoriser={memoriser} changer={(v) => changerParticules({ direction: v })} />
+                    <Curseur libelle="Dispersion (°)" valeur={r.dispersion} min={0} max={360} pas={5} memoriser={memoriser} changer={(v) => changerParticules({ dispersion: v })} />
+                    <Curseur libelle="Gravité" valeur={r.gravite} min={-60} max={80} pas={1} memoriser={memoriser} changer={(v) => changerParticules({ gravite: v })} />
+                    <Curseur libelle="Vent" valeur={r.vent} min={-40} max={40} pas={1} memoriser={memoriser} changer={(v) => changerParticules({ vent: v })} />
+                    <Curseur libelle="Taille des particules" valeur={r.taille} min={1} max={24} pas={1} memoriser={memoriser} changer={(v) => changerParticules({ taille: v })} />
+                    <Curseur libelle="Durée de vie (s)" valeur={r.dureeVie} min={0.3} max={10} pas={0.1} memoriser={memoriser} changer={(v) => changerParticules({ dureeVie: Math.round(v * 10) / 10 })} />
+                    <Curseur libelle="Début (s)" valeur={r.debut} min={0} max={20} pas={0.1} memoriser={memoriser} changer={(v) => changerParticules({ debut: Math.round(v * 10) / 10 })} />
+                    <Curseur libelle="Graine" valeur={r.graine} min={0} max={99} pas={1} memoriser={memoriser} changer={(v) => changerParticules({ graine: Math.round(v) })} />
+                    <div className="puces">
+                      <button className={r.boucle ? "actif" : ""} onClick={() => { memoriser(); changerParticules({ boucle: true }); }}>
+                        En boucle
+                      </button>
+                      <button className={!r.boucle ? "actif" : ""} onClick={() => { memoriser(); changerParticules({ boucle: false }); }}>
+                        Une seule salve
+                      </button>
+                    </div>
+                    <p className="discret">
+                      La zone d'émission se règle avec Largeur et Hauteur ci-dessus. La graine change le
+                      tirage : même graine, même image dans l'aperçu et dans l'export. Plafond technique
+                      pour le téléphone : 240 particules par émetteur, 600 dans la scène.
+                    </p>
+                  </>
+                );
+              })()}
+            </>
+          ) : null}
+
+          {element.type !== "groupe" ? (
+            <>
+              <label>Lueur et ombre portée</label>
+              <div className="puces">
+                <button
+                  className={element.lueur ? "actif" : ""}
+                  onClick={() => {
+                    memoriser();
+                    changerElement({ lueur: element.lueur ? undefined : { rayon: 24, intensite: 0.7 } });
+                  }}
+                >
+                  Lueur
+                </button>
+                <button
+                  className={element.ombre ? "actif" : ""}
+                  onClick={() => {
+                    memoriser();
+                    changerElement({
+                      ombre: element.ombre
+                        ? undefined
+                        : { couleur: "#000000", decalageX: 0, decalageY: 10, flou: 12, opacite: 0.45 },
+                    });
+                  }}
+                >
+                  Ombre portée
+                </button>
+              </div>
+              {element.lueur ? (
+                <>
+                  <Curseur libelle="Rayon de la lueur" valeur={element.lueur.rayon} min={0} max={120} pas={2} memoriser={memoriser} changer={(v) => changerElement({ lueur: { ...element.lueur!, rayon: v } })} />
+                  <Curseur libelle="Intensité de la lueur" valeur={element.lueur.intensite} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerElement({ lueur: { ...element.lueur!, intensite: v } })} />
+                  <label className="choix-couleur">
+                    Couleur de la lueur
+                    <input
+                      type="color"
+                      value={element.lueur.couleur ?? element.couleur}
+                      onFocus={memoriser}
+                      onChange={(e) => changerElement({ lueur: { ...element.lueur!, couleur: e.target.value } })}
+                    />
+                  </label>
+                </>
+              ) : null}
+              {element.ombre ? (
+                <>
+                  <Curseur libelle="Ombre, décalage horizontal" valeur={element.ombre.decalageX} min={-60} max={60} pas={1} memoriser={memoriser} changer={(v) => changerElement({ ombre: { ...element.ombre!, decalageX: v } })} />
+                  <Curseur libelle="Ombre, décalage vertical" valeur={element.ombre.decalageY} min={-60} max={60} pas={1} memoriser={memoriser} changer={(v) => changerElement({ ombre: { ...element.ombre!, decalageY: v } })} />
+                  <Curseur libelle="Flou de l'ombre" valeur={element.ombre.flou} min={0} max={80} pas={1} memoriser={memoriser} changer={(v) => changerElement({ ombre: { ...element.ombre!, flou: v } })} />
+                  <Curseur libelle="Opacité de l'ombre" valeur={element.ombre.opacite} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerElement({ ombre: { ...element.ombre!, opacite: v } })} />
+                  <label className="choix-couleur">
+                    Couleur de l'ombre
+                    <input
+                      type="color"
+                      value={element.ombre.couleur}
+                      onFocus={memoriser}
+                      onChange={(e) => changerElement({ ombre: { ...element.ombre!, couleur: e.target.value } })}
+                    />
+                  </label>
+                </>
+              ) : null}
+            </>
+          ) : null}
 
           <label>Suit un autre élément (parent)</label>
           <div className="puces">
