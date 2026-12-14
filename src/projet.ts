@@ -629,6 +629,99 @@ export const schemaDetourage = z.object({
 });
 export type Detourage = z.infer<typeof schemaDetourage>;
 
+// Étape 28 : ressorts et physique simple d'un élément libre.
+//
+// Le champ physique s'ajoute après les images clés et les expressions :
+// la place posée par x et y, les images clés et les expressions reste le
+// point d'arrivée, et la physique donne un décalage autour de cette place.
+// Un groupe peut porter une physique, ses enfants bougent d'un bloc. Un
+// enfant peut aussi porter la sienne dans son groupe ou sous son parent.
+// Le calcul vit dans src/physique.ts, en formules directes sans état :
+// même scène et même instant donnent la même image dans l'aperçu du
+// téléphone, dans render_frame et dans l'export, et on peut sauter à
+// n'importe quel instant du plan. Avant debut, l'élément attend à son
+// point de départ : pour le cacher avant, pose une opacité 0 en image clé.
+//
+// Deux modes, choix techniques réglables, pas des règles du monde réel :
+// - ressort : l'élément part du décalage departX et departY, en % du
+//   cadre par rapport à sa place, et un ressort le ramène à sa place en
+//   dépassant puis en se posant. raideur règle la vitesse du ressort,
+//   amortissement règle les rebonds (petit : beaucoup de rebonds, 1 :
+//   pose sans dépasser, plus de 1 : retour lent sans rebond), masse
+//   ralentit le ressort à raideur égale. vitesseX et vitesseY lancent
+//   l'élément au départ, en % du cadre par seconde. echelleDepart et
+//   rotationDepart partent décalées et reviennent à la normale avec le
+//   même ressort, parfait pour une carte qui arrive en grossissant.
+// - chute : l'élément part hauteur % au-dessus de son sol et tombe sous
+//   gravite, en % de hauteur du cadre par seconde carrée, puis rebondit
+//   sur le sol. sol est le décalage vertical du point de pose par rapport
+//   à sa place, 0 par défaut : pose l'élément là où il doit se poser.
+//   rebond est la part de vitesse gardée à chaque impact, 0 pose sans
+//   rebond, proche de 1 rebondit longtemps. departX, vitesseX et
+//   vitesseY lancent l'élément de côté ou vers le haut. frottement retire
+//   une part de la vitesse horizontale à chaque impact et fait glisser
+//   l'élément jusqu'à l'arrêt une fois posé. ecrasement écrase l'élément
+//   en hauteur au moment de l'impact, comme une balle molle, pour les
+//   éléments en boîte. rotationVitesse tourne l'élément pendant la chute,
+//   en degrés par seconde, et s'arrête quand il se pose.
+//
+// Physique et suivi de mouvement ensemble sont refusés : le suivi colle
+// l'élément à un point de vidéo, la physique le déplace autour de sa
+// place, les deux se contrediraient. Plafond technique pour le
+// téléphone : 60 éléments avec physique dans une scène.
+export const MODES_PHYSIQUE = ["ressort", "chute"] as const;
+export type ModePhysique = (typeof MODES_PHYSIQUE)[number];
+
+export const schemaPhysique = z.discriminatedUnion("mode", [
+  z.strictObject({
+    mode: z.literal("ressort"),
+    // Délai avant le départ du ressort, en secondes depuis le début du plan.
+    debut: moment.default(0),
+    // Point de départ, décalage en % du cadre par rapport à la place.
+    departX: z.number().min(-150).max(150).default(0),
+    departY: z.number().min(-150).max(150).default(-30),
+    // Raideur du ressort. Plus grand : retour plus rapide.
+    raideur: z.number().min(5).max(600).default(120),
+    // Amortissement : petit rebondit beaucoup, 1 se pose sans dépasser.
+    amortissement: z.number().min(0.02).max(2).default(0.35),
+    // Masse : plus lourde, le ressort bouge plus lentement.
+    masse: z.number().min(0.1).max(10).default(1),
+    // Vitesse de lancement, en % du cadre par seconde.
+    vitesseX: z.number().min(-300).max(300).default(0),
+    vitesseY: z.number().min(-300).max(300).default(0),
+    // Taille au départ, 1 normale. Revient à 1 avec le ressort.
+    echelleDepart: z.number().min(0.1).max(3).default(1),
+    // Rotation au départ, en degrés. Revient à 0 avec le ressort.
+    rotationDepart: z.number().min(-180).max(180).default(0),
+  }),
+  z.strictObject({
+    mode: z.literal("chute"),
+    // Délai avant la chute, en secondes depuis le début du plan.
+    debut: moment.default(0),
+    // Hauteur de départ au-dessus du sol, en % du cadre.
+    hauteur: z.number().min(0).max(150).default(45),
+    // Décalage horizontal de départ, en % du cadre.
+    departX: z.number().min(-150).max(150).default(0),
+    // Sol : décalage vertical du point de pose par rapport à la place.
+    sol: z.number().min(-100).max(100).default(0),
+    // Gravité, en % de hauteur du cadre par seconde carrée, vers le bas.
+    gravite: z.number().min(10).max(600).default(220),
+    // Part de vitesse verticale gardée à chaque impact, de 0 à 0,95.
+    rebond: z.number().min(0).max(0.95).default(0.65),
+    // Vitesse de lancement, en % du cadre par seconde. vitesseY positive
+    // vers le bas, négative lance vers le haut.
+    vitesseX: z.number().min(-200).max(200).default(0),
+    vitesseY: z.number().min(-200).max(200).default(0),
+    // Part de vitesse horizontale retirée à chaque impact, de 0 à 1.
+    frottement: z.number().min(0).max(1).default(0.15),
+    // Écrasement en hauteur à l'impact, de 0 à 0,6. Éléments en boîte.
+    ecrasement: z.number().min(0).max(0.6).default(0.25),
+    // Rotation pendant la chute, en degrés par seconde.
+    rotationVitesse: z.number().min(-720).max(720).default(0),
+  }),
+]);
+export type Physique = z.infer<typeof schemaPhysique>;
+
 // Étape 26 : vidéo de fond d'une scène libre. La vidéo joue derrière les
 // éléments, plein cadre recadré comme un plan vidéo, et les éléments
 // collés à une piste suivent un point de cette vidéo. debutSource et
@@ -738,6 +831,8 @@ export const schemaElementLibre = z.object({
   // Seulement au niveau le plus haut et sans parent, car la piste est en
   // % du cadre. Absent : l'élément bouge comme avant.
   suivi: schemaSuiviElement.optional(),
+  // Étape 28 : ressort ou chute autour de sa place. Absent : rien ne change.
+  physique: schemaPhysique.optional(),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -773,6 +868,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   let totalExpressions = 0;
   // Étape 27 : plafond technique de sujets détourés dans la scène.
   let totalDetourages = 0;
+  // Étape 28 : plafond technique d'éléments avec physique dans la scène.
+  let totalPhysiques = 0;
   const visiter = (niveau: ElementLibre[], profondeur: number) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
     // Étape 25 : dépendances du niveau, parentage et cibles d'expressions
@@ -912,6 +1009,11 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         if (e.detourage.mode === "masque-anime" && e.detourage.etat === "prete" && !(e.masqueLibre?.imagesCles.length))
           erreurs.push(`${e.id} : masque animé prêt sans image clé de contour, anime masqueLibre.imagesCles`);
       }
+      if (e.physique) {
+        totalPhysiques++;
+        if (e.suivi)
+          erreurs.push(`${e.id} : physique et suivi de mouvement ensemble refusés, choisis l'un des deux`);
+      }
       if (e.suivi && e.parent)
         erreurs.push(`${e.id} : suivi de mouvement et parent en même temps refusés, choisis l'un des deux`);
       if (e.parent) {
@@ -940,6 +1042,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
     erreurs.push(`trop d'éléments avec flou de mouvement : ${totalFlous} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
   if (totalExpressions > 120)
     erreurs.push(`trop d'expressions : ${totalExpressions} dans la scène, 120 au plus (plafond technique pour le téléphone)`);
+  if (totalPhysiques > 60)
+    erreurs.push(`trop d'éléments avec physique : ${totalPhysiques} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
   if (totalDetourages > 4)
     erreurs.push(`trop de sujets détourés : ${totalDetourages} dans la scène, 4 au plus (plafond technique pour le téléphone)`);
   if (totalParticules > 600)

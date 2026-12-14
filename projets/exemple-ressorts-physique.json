@@ -1,0 +1,159 @@
+{
+  "titre": "Exemple ressorts et physique",
+  "format": "9:16",
+  "version": 1,
+  "pack": "decryptage",
+  "couleurs": {
+    "accent": "#1f3fe0",
+    "clair": "#efeeea",
+    "sombre": "#0b0d12"
+  },
+  "calques": [],
+  "plans": [
+    {
+      "id": "libre-physique",
+      "duree": 5,
+      "contenu": {
+        "type": "scene-libre",
+        "fond": "sombre",
+        "elements": [
+          {
+            "id": "sol",
+            "type": "rectangle",
+            "x": 50,
+            "y": 84,
+            "largeur": 92,
+            "hauteur": 1.2,
+            "couleur": "#efeeea",
+            "rayon": 6,
+            "ordre": 0
+          },
+          {
+            "id": "titre",
+            "type": "texte",
+            "x": 50,
+            "y": 22,
+            "largeur": 92,
+            "hauteur": 16,
+            "couleur": "#efeeea",
+            "texte": "Ça tombe, ça rebondit",
+            "tailleTexte": 76,
+            "ordre": 3,
+            "imagesCles": [
+              {
+                "t": 0,
+                "opacite": 0
+              },
+              {
+                "t": 0.35,
+                "opacite": 1,
+                "courbe": "entree"
+              }
+            ],
+            "physique": {
+              "mode": "chute",
+              "debut": 0.1,
+              "hauteur": 42,
+              "gravite": 260,
+              "rebond": 0.42,
+              "ecrasement": 0.18
+            }
+          },
+          {
+            "id": "balle",
+            "type": "cercle",
+            "x": 30,
+            "y": 76,
+            "largeur": 16,
+            "hauteur": 9,
+            "couleur": "#e0a31f",
+            "ordre": 2,
+            "physique": {
+              "mode": "chute",
+              "debut": 0.7,
+              "hauteur": 58,
+              "departX": -14,
+              "vitesseX": 16,
+              "gravite": 240,
+              "rebond": 0.72,
+              "frottement": 0.12,
+              "ecrasement": 0.32
+            }
+          },
+          {
+            "id": "carte",
+            "type": "groupe",
+            "x": 58,
+            "y": 52,
+            "largeur": 72,
+            "hauteur": 22,
+            "ordre": 1,
+            "physique": {
+              "mode": "ressort",
+              "debut": 1.4,
+              "departX": -85,
+              "departY": 10,
+              "raideur": 110,
+              "amortissement": 0.32,
+              "masse": 1,
+              "echelleDepart": 0.85,
+              "rotationDepart": -4
+            },
+            "enfants": [
+              {
+                "id": "fond-carte",
+                "type": "rectangle",
+                "x": 0,
+                "y": 0,
+                "largeur": 72,
+                "hauteur": 22,
+                "couleur": "#1f3fe0",
+                "rayon": 28,
+                "ordre": 0
+              },
+              {
+                "id": "texte-carte",
+                "type": "texte",
+                "x": 0,
+                "y": 0,
+                "largeur": 64,
+                "hauteur": 14,
+                "couleur": "#efeeea",
+                "texte": "Carte en ressort",
+                "tailleTexte": 58,
+                "ordre": 1
+              }
+            ]
+          },
+          {
+            "id": "badge",
+            "type": "cercle",
+            "x": 82,
+            "y": 36,
+            "largeur": 18,
+            "hauteur": 10,
+            "couleur": "#d64545",
+            "ordre": 4,
+            "expressions": [
+              {
+                "regle": "osciller",
+                "propriete": "echelle",
+                "amplitude": 0.06,
+                "periode": 1.8,
+                "debut": 2.6
+              }
+            ],
+            "physique": {
+              "mode": "ressort",
+              "debut": 2.2,
+              "departY": -38,
+              "raideur": 170,
+              "amortissement": 0.22,
+              "echelleDepart": 0.5
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

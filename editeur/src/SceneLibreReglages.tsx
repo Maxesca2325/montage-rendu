@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Physique, type Plan, type PointMasque } from "../../src/projet";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
+import { PHYSIQUE_CHUTE_DEFAUT, PHYSIQUE_RESSORT_DEFAUT } from "../../src/physique";
 import { Curseur } from "./Effets";
 import { SuiviMouvement } from "./SuiviMouvement";
 import { Rotoscopie } from "./Rotoscopie";
@@ -38,6 +39,9 @@ import { Rotoscopie } from "./Rotoscopie";
 // Étape 26 : suivi de mouvement sur vidéo, section SuiviMouvement de
 // l'élément choisi. Grouper transmet le collage au groupe, choisir un
 // parent décolle de la piste, pour garder la scène valide.
+// Étape 28 : ressorts et physique. On choisit l'élément, on pose un
+// ressort ou une chute, on règle départ, raideur, amortissement, masse,
+// gravité, sol et rebond aux curseurs, et l'aperçu montre le résultat.
 // Étape 27 : rotoscopie simple, section Rotoscopie. On choisit une
 // image ou une vidéo, le sujet devient un élément vidéo ou image de la
 // scène, le détourage tourne dans le navigateur et le contour devient
@@ -209,6 +213,12 @@ export const ReglagesSceneLibre: React.FC<{
       const cible = trouver(p.contenu.elements, element.id);
       if (cible) Object.assign(cible, patch);
     });
+  };
+
+  // Étape 28 : physique de l'élément choisi, réglée aux curseurs.
+  const changerPhysique = (patch: Partial<Physique>) => {
+    if (!element?.physique) return;
+    changerElement({ physique: { ...element.physique, ...patch } as Physique });
   };
 
   // Étape 24 : étalonnage et flou de scène, réglages de base.
@@ -1362,6 +1372,73 @@ export const ReglagesSceneLibre: React.FC<{
             </>
           )}
 
+
+          <label>Ressorts et physique</label>
+          <p className="discret">
+            L'élément arrive en ressort jusqu'à sa place, ou tombe et rebondit
+            sur son sol. Règle les valeurs, puis joue l'aperçu pour voir le résultat.
+          </p>
+          {!element.physique ? (
+            element.suivi ? (
+              <p className="discret">
+                Cet élément suit un point de vidéo : retire le suivi pour poser une physique.
+              </p>
+            ) : (
+              <div className="puces">
+                <button onClick={() => { memoriser(); changerElement({ physique: { ...PHYSIQUE_RESSORT_DEFAUT } }); }}>
+                  Arrivée en ressort
+                </button>
+                <button onClick={() => { memoriser(); changerElement({ physique: { ...PHYSIQUE_CHUTE_DEFAUT } }); }}>
+                  Chute et rebonds
+                </button>
+              </div>
+            )
+          ) : (
+            <>
+              <div className="puces">
+                <button
+                  className={element.physique.mode === "ressort" ? "actif" : ""}
+                  onClick={() => { memoriser(); changerElement({ physique: { ...PHYSIQUE_RESSORT_DEFAUT, debut: element.physique!.debut } }); }}
+                >
+                  Ressort
+                </button>
+                <button
+                  className={element.physique.mode === "chute" ? "actif" : ""}
+                  onClick={() => { memoriser(); changerElement({ physique: { ...PHYSIQUE_CHUTE_DEFAUT, debut: element.physique!.debut } }); }}
+                >
+                  Chute
+                </button>
+              </div>
+              <Curseur libelle="Délai avant le départ (s)" valeur={element.physique.debut} min={0} max={10} pas={0.1} memoriser={memoriser} changer={(v) => changerPhysique({ debut: Math.round(v * 10) / 10 })} />
+              {element.physique.mode === "ressort" ? (
+                <>
+                  <Curseur libelle="Départ, gauche droite (%)" valeur={element.physique.departX} min={-100} max={100} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ departX: v })} />
+                  <Curseur libelle="Départ, haut bas (%)" valeur={element.physique.departY} min={-100} max={100} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ departY: v })} />
+                  <Curseur libelle="Raideur du ressort" valeur={element.physique.raideur} min={20} max={400} pas={5} memoriser={memoriser} changer={(v) => changerPhysique({ raideur: v })} />
+                  <Curseur libelle="Amortissement, petit rebondit" valeur={element.physique.amortissement} min={0.05} max={1.5} pas={0.01} memoriser={memoriser} changer={(v) => changerPhysique({ amortissement: Math.round(v * 100) / 100 })} />
+                  <Curseur libelle="Masse, lourd arrive lentement" valeur={element.physique.masse} min={0.2} max={5} pas={0.1} memoriser={memoriser} changer={(v) => changerPhysique({ masse: Math.round(v * 10) / 10 })} />
+                  <Curseur libelle="Taille au départ" valeur={element.physique.echelleDepart} min={0.2} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerPhysique({ echelleDepart: Math.round(v * 100) / 100 })} />
+                  <Curseur libelle="Rotation au départ (°)" valeur={element.physique.rotationDepart} min={-45} max={45} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ rotationDepart: v })} />
+                </>
+              ) : (
+                <>
+                  <Curseur libelle="Hauteur de la chute (%)" valeur={element.physique.hauteur} min={0} max={100} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ hauteur: v })} />
+                  <Curseur libelle="Départ, gauche droite (%)" valeur={element.physique.departX} min={-80} max={80} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ departX: v })} />
+                  <Curseur libelle="Sol, point de pose (%)" valeur={element.physique.sol} min={-40} max={40} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ sol: v })} />
+                  <Curseur libelle="Gravité" valeur={element.physique.gravite} min={60} max={500} pas={10} memoriser={memoriser} changer={(v) => changerPhysique({ gravite: v })} />
+                  <Curseur libelle="Rebond à chaque impact" valeur={element.physique.rebond} min={0} max={0.95} pas={0.01} memoriser={memoriser} changer={(v) => changerPhysique({ rebond: Math.round(v * 100) / 100 })} />
+                  <Curseur libelle="Vitesse de côté au départ" valeur={element.physique.vitesseX} min={-80} max={80} pas={1} memoriser={memoriser} changer={(v) => changerPhysique({ vitesseX: v })} />
+                  <Curseur libelle="Frottement au sol" valeur={element.physique.frottement} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerPhysique({ frottement: Math.round(v * 100) / 100 })} />
+                  <Curseur libelle="Écrasement à l'impact" valeur={element.physique.ecrasement} min={0} max={0.6} pas={0.01} memoriser={memoriser} changer={(v) => changerPhysique({ ecrasement: Math.round(v * 100) / 100 })} />
+                </>
+              )}
+              <div className="puces">
+                <button className="danger" onClick={() => { memoriser(); changerElement({ physique: undefined }); }}>
+                  Retirer la physique
+                </button>
+              </div>
+            </>
+          )}
 
           <SuiviMouvement
             key={element.id}

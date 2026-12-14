@@ -2,6 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
+import { physiqueA } from "./physique.ts";
 import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, Expression, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PisteSuivi, PointMasque, PointSuivi } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
@@ -281,6 +282,9 @@ type Transforme = {
   // Comme le masque, un parent suivi ne transmet rien.
   etalonnageHerite?: Etalonnage;
   flouHerite?: FlouMouvement;
+  // Étape 28 : écrasement d'impact transmis par le groupe contenant,
+  // pour qu'un groupe qui tombe écrase ses enfants d'un bloc.
+  ecrasementHerite?: number;
 };
 
 // Tourne et met à l'échelle un décalage en %, puis le pose sur un centre.
@@ -884,6 +888,26 @@ export const pointPisteA = (
   };
 };
 
+
+// Étape 28 : déformation finale d'un élément, écrasement d'impact compris.
+// L'écrasement d'une chute réduit la hauteur et élargit un peu, comme une
+// balle molle, par la même déformation que l'étape 23 : même transform
+// dans le rendu Remotion et même matrice dans l'aperçu serveur. Vaut pour
+// les éléments en boîte, les autres types ne se déforment pas.
+const deformationAvecEcrasement = (
+  element: ElementLibre,
+  ecrasement: number,
+  t: number,
+): ValeursDeformation => {
+  const deformation = valeursDeformation(element.deformation, t);
+  if (ecrasement <= 0) return deformation;
+  return {
+    ...deformation,
+    echelleX: deformation.echelleX * (1 + ecrasement * 0.6),
+    echelleY: deformation.echelleY * (1 - ecrasement),
+  };
+};
+
 export const aplatirElements = (
   elements: ElementLibre[],
   t: number,
@@ -909,6 +933,7 @@ export const aplatirElements = (
     type NiveauTr = {
       x: number; y: number; echelle: number; rotation: number;
       opacite: number; profondeur: number; valeurs: ValeursElement;
+      ecrasement: number;
     };
     const memoNiveau = new Map<string, NiveauTr>();
 
@@ -1041,6 +1066,22 @@ export const aplatirElements = (
           else v[ex.propriete] += valeur;
         }
       }
+      // Étape 28 : ressorts et physique. Après les images clés et les
+      // expressions, le décalage physique s'ajoute autour de la place
+      // posée : ressort qui ramène à la place, ou chute qui rebondit sur
+      // son sol. Le parent et le groupe contenant s'appliquent ensuite
+      // comme pour le reste, donc un groupe qui tombe emmène ses enfants
+      // et un enfant peut rebondir dans son groupe. Le suivi de
+      // mouvement et la physique ensemble sont refusés par le schéma.
+      let ecrasement = 0;
+      if (e.physique) {
+        const resultat = physiqueA(e.physique, instant);
+        v.x += resultat.x;
+        v.y += resultat.y;
+        v.echelle *= resultat.echelle;
+        v.rotation += resultat.rotation;
+        ecrasement = resultat.ecrasement;
+      }
       // Étape 26 : suivi de mouvement. Après les images clés et les
       // expressions, le centre de l'élément se colle au point suivi de
       // sa piste, plus son décalage, mélangé par force. Seulement au
@@ -1077,6 +1118,7 @@ export const aplatirElements = (
         opacite: (tp?.opacite ?? 1) * v.opacite,
         profondeur: (tp?.profondeur ?? 0) + (e.profondeur ?? 0),
         valeurs: v,
+        ecrasement,
       };
       memoNiveau.set(cle, tr);
       return tr;
@@ -1103,6 +1145,7 @@ export const aplatirElements = (
           masques: ancetre.masques,
           etalonnageHerite: ancetre.etalonnageHerite,
           flouHerite: ancetre.flouHerite,
+          ecrasementHerite: Math.max(ancetre.ecrasementHerite ?? 0, niveauTr.ecrasement),
         };
       } else {
         tr = {
@@ -1113,6 +1156,7 @@ export const aplatirElements = (
           opacite: niveauTr.opacite,
           profondeur: niveauTr.profondeur,
           masques: [],
+          ecrasementHerite: niveauTr.ecrasement,
         };
       }
       memo.set(e.id, tr);
@@ -1135,6 +1179,7 @@ export const aplatirElements = (
             // Étape 24 : étalonnage et flou du groupe transmis aux enfants.
             etalonnageHerite: e.etalonnage ?? tr.etalonnageHerite,
             flouHerite: e.flouMouvement ?? tr.flouHerite,
+            ecrasementHerite: tr.ecrasementHerite,
           },
           monChemin,
         );
@@ -1175,7 +1220,7 @@ export const aplatirElements = (
           opacite: tr.opacite,
           profondeur: tr.profondeur,
           masques: masquePropre ? [...tr.masques, masquePropre] : tr.masques,
-          deformation: valeursDeformation(e.deformation, t),
+          deformation: deformationAvecEcrasement(e, tr.ecrasementHerite ?? 0, t),
           etalonnage: valeursEtalonnage(e.etalonnage ?? tr.etalonnageHerite, t),
           flouConfig: valeursFlouMouvement(e.flouMouvement ?? tr.flouHerite, t),
           vitesse: { x: 0, y: 0 },

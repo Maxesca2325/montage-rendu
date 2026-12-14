@@ -12,6 +12,8 @@ import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnage
 // parentage et groupes déjà calculés par aplatirElements.
 // Étape 23 : la déformation entre dans le transform des éléments en boîte,
 // et le masque polygone découpe le dessin fini, dans ElementVue ci-dessous.
+// Étape 28 : ressorts et physique sont calculés dans aplatirElements,
+// par les formules directes de src/physique.ts, déterministes.
 // Étape 25 : les expressions simples sont calculées dans aplatirElements
 // et texteCompteur, partagés avec l'aperçu serveur, donc même image.
 // Étape 24 : étalonnage et flou de mouvement sont des filtres SVG définis
