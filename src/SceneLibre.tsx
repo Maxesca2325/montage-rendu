@@ -145,6 +145,23 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string;
       </div>
     );
   }
+  // Étape 27 : élément vidéo, sujet détouré ou non. Le contour de
+  // rotoscopie vit dans masqueLibre et découpe ce dessin comme les
+  // autres, dans ElementVue. debutSource et vitesse disent le passage.
+  if (element.type === "video") {
+    if (!element.src) return null;
+    return (
+      <div style={{ ...boite, overflow: "hidden", borderRadius: element.rayon * k }}>
+        <OffthreadVideo
+          src={element.src}
+          startFrom={Math.max(0, Math.round((element.debutSource ?? 0) * FPS))}
+          playbackRate={element.vitesse ?? 1}
+          volume={element.volume ?? 0}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      </div>
+    );
+  }
   // Texte libre.
   return (
     <div

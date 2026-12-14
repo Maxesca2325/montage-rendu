@@ -260,6 +260,14 @@ export async function rendreApercuPng(
         const rx = e.type === "cercle" ? lw / 2 : e.rayon * k;
         return `<g opacity="${op}" transform="${trans}"><rect x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="${rx.toFixed(1)}" fill="${esc(e.couleur)}"/></g>`;
       }
+      // Étape 27 : élément vidéo. Le serveur ne décode pas la vidéo :
+      // un cadre nommé montre sa place et son contour de rotoscopie,
+      // posé par les masques comme dans le rendu. La vraie image se
+      // voit dans l'éditeur et dans l'export.
+      if (e.type === "video") {
+        const etiquette = e.detourage ? "Vidéo détourée" : "Vidéo";
+        return `<g opacity="${op}" transform="${trans}"><rect x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="${(e.rayon * k).toFixed(1)}" fill="${esc(e.couleur)}" fill-opacity="0.35" stroke="${esc(e.couleur)}" stroke-width="2" stroke-dasharray="8 6"/><text x="0" y="0" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="${Math.max(12, 22 * k).toFixed(1)}" font-weight="800" fill="${esc(e.couleur)}">${etiquette}</text></g>`;
+      }
       if (e.type === "image") {
         return e.src ? `<g opacity="${op}" transform="${trans}"><image href="${esc(e.src)}" x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" preserveAspectRatio="xMidYMid slice"/></g>` : "";
       }

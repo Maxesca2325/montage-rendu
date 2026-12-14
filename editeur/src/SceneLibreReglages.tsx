@@ -3,6 +3,7 @@ import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { Curseur } from "./Effets";
 import { SuiviMouvement } from "./SuiviMouvement";
+import { Rotoscopie } from "./Rotoscopie";
 
 // Étape 18 : retouche d'une scène libre dans l'éditeur. Liste des éléments,
 // toucher un élément, régler texte, couleur, position et taille. Les images
@@ -37,6 +38,10 @@ import { SuiviMouvement } from "./SuiviMouvement";
 // Étape 26 : suivi de mouvement sur vidéo, section SuiviMouvement de
 // l'élément choisi. Grouper transmet le collage au groupe, choisir un
 // parent décolle de la piste, pour garder la scène valide.
+// Étape 27 : rotoscopie simple, section Rotoscopie. On choisit une
+// image ou une vidéo, le sujet devient un élément vidéo ou image de la
+// scène, le détourage tourne dans le navigateur et le contour devient
+// son masque libre, animé pour une vidéo.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -45,6 +50,7 @@ const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   ligne: "Ligne",
   fleche: "Flèche",
   image: "Image",
+  video: "Vidéo",
   trace: "Tracé",
   compteur: "Compteur",
   groupe: "Groupe",
@@ -112,6 +118,9 @@ const nouvelElementTexte = (id: string, ordre: number): ElementLibre => ({
   gras: true,
   epaisseur: 8,
   rayon: 0,
+  debutSource: 0,
+  vitesse: 1,
+  volume: 0,
   points: [],
   texteMode: "aucun",
   texteDebut: 0,
@@ -1362,6 +1371,16 @@ export const ReglagesSceneLibre: React.FC<{
             dureePlan={dureePlan}
             memoriser={memoriser}
             modifier={modifier}
+          />
+
+          <Rotoscopie
+            key={`roto-${element.id}`}
+            contenu={c}
+            element={element}
+            dureePlan={dureePlan}
+            memoriser={memoriser}
+            modifier={modifier}
+            choisirElement={(id) => setChoisi(id)}
           />
 
           <label>Expressions simples</label>

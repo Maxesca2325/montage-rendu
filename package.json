@@ -17,7 +17,8 @@
     "test:3d": "node scripts/test-3d.mjs",
     "test:sons": "node scripts/test-banque-sons.mjs",
     "test:voix-off": "node scripts/test-voix-off.mjs",
-    "test:suivi": "node scripts/test-suivi-mouvement.mjs"
+    "test:suivi": "node scripts/test-suivi-mouvement.mjs",
+    "test:rotoscopie": "node scripts/test-rotoscopie.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

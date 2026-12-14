@@ -130,7 +130,7 @@ export const schemaImageCle = z.object({
 // % du cadre. Pour une ligne ou une flèche, x et y sont le départ, x2 et y2
 // l'arrivée. Chaque élément a ses propres images clés : leurs x et y sont des
 // décalages en % ajoutés à la position de l'élément.
-export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "trace", "compteur", "groupe", "particules"] as const;
+export const TYPES_ELEMENT_LIBRE = ["texte", "rectangle", "cercle", "ligne", "fleche", "image", "video", "trace", "compteur", "groupe", "particules"] as const;
 export type TypeElementLibre = (typeof TYPES_ELEMENT_LIBRE)[number];
 
 
@@ -254,7 +254,7 @@ export type PointMasque = z.infer<typeof schemaPointMasque>;
 
 export const schemaImageCleMasque = z.object({
   t: z.number().min(0).max(60 * 60),
-  points: z.array(schemaPointMasque).min(3).max(40),
+  points: z.array(schemaPointMasque).min(3).max(100),
   // Courbe utilisée pour arriver à cette forme.
   courbe: z.enum(COURBES_NOMS).default("standard"),
 });
@@ -262,13 +262,13 @@ export type ImageCleMasque = z.infer<typeof schemaImageCleMasque>;
 
 export const schemaMasqueLibre = z.object({
   // Forme de base du polygone, au moins 3 points, dans l'ordre du tour.
-  points: z.array(schemaPointMasque).min(3).max(40),
+  points: z.array(schemaPointMasque).min(3).max(100),
   // Inverser : c'est l'intérieur du polygone qui devient transparent.
   inverser: z.boolean().default(false),
   // Bord doux, en px sur 1080 de large. 0 : bord net.
   douceur: z.number().min(0).max(60).default(0),
   // Formes animées. Vides : le polygone de base reste fixe.
-  imagesCles: z.array(schemaImageCleMasque).max(20).default([]),
+  imagesCles: z.array(schemaImageCleMasque).max(60).default([]),
 });
 export type MasqueLibre = z.infer<typeof schemaMasqueLibre>;
 
@@ -585,6 +585,50 @@ export const schemaSuiviElement = z.object({
 });
 export type SuiviElement = z.infer<typeof schemaSuiviElement>;
 
+// Étape 27 : rotoscopie simple, détourage d'une personne ou d'un objet
+// dans une scène libre. L'élément sujet est une image ou une vidéo posée
+// devant le fond, une carte ou des particules. Le détourage se calcule
+// dans le navigateur du téléphone, gratuitement et sans compte ni clé :
+// mode personne avec le modèle libre MediaPipe Selfie Segmentation
+// (Apache 2.0, chargé à la demande, rien dans le paquet de l'éditeur),
+// mode fond-uni par distance de couleur pour un objet devant un fond
+// uni, mode masque-anime pour un contour posé et animé à la main avec
+// le masque libre de l'étape 23. Le serveur ne décode ni image ni vidéo.
+//
+// Le résultat gardé dans le projet est léger : le contour du sujet
+// devient le masqueLibre de l'élément, un polygone pour une image, des
+// images clés de polygones pour une vidéo, échantillonnées toutes les
+// pasAnalyse secondes. Aucune image détourée lourde à stocker, le même
+// masque se rend dans l'aperçu du téléphone, render_frame et l'export.
+// Limite honnête : un contour simplifié à 100 points au plus, pas un
+// alpha cheveu par cheveu. douceurBord adoucit le bord du masque, en px
+// sur 1080. seuil règle la confiance minimum du sujet, retrecir
+// resserre ou élargit le contour, en px sur l'image d'analyse.
+// etat a-detourer : le sujet est désigné, le calcul reste à lancer dans
+// l'éditeur, section Rotoscopie. etat prete : le masque est là.
+export const MODES_DETOURAGE = ["personne", "fond-uni", "masque-anime"] as const;
+export type ModeDetourage = (typeof MODES_DETOURAGE)[number];
+
+export const schemaDetourage = z.object({
+  mode: z.enum(MODES_DETOURAGE).default("personne"),
+  etat: z.enum(["a-detourer", "prete"]).default("a-detourer"),
+  // Confiance minimum pour garder un pixel du sujet, de 0 à 1.
+  seuil: z.number().min(0.05).max(0.95).default(0.5),
+  // Bord doux du masque final, en px sur 1080 de large.
+  douceurBord: z.number().min(0).max(30).default(4),
+  // Contour resserré si positif, élargi si négatif, en px d'analyse.
+  retrecir: z.number().int().min(-8).max(8).default(0),
+  // Vidéo : secondes de plan entre deux contours calculés.
+  pasAnalyse: z.number().min(0.1).max(2).default(0.34),
+  // Mode fond-uni : couleur du fond à retirer. Absente : lue aux coins.
+  couleurFond: couleurHex.optional(),
+  // Part moyenne du cadre prise par le sujet, quand le calcul l'a dit.
+  confianceMoyenne: z.number().min(0).max(1).optional(),
+  // Nom du fichier source choisi par Maxime, pour s'y retrouver.
+  sourceNom: z.string().max(200).optional(),
+});
+export type Detourage = z.infer<typeof schemaDetourage>;
+
 // Étape 26 : vidéo de fond d'une scène libre. La vidéo joue derrière les
 // éléments, plein cadre recadré comme un plan vidéo, et les éléments
 // collés à une piste suivent un point de cette vidéo. debutSource et
@@ -627,8 +671,16 @@ export const schemaElementLibre = z.object({
   epaisseur: z.number().min(1).max(80).default(8),
   // Coins arrondis d'un rectangle, en px sur 1080 de large.
   rayon: z.number().min(0).max(300).default(0),
-  // Lien https de l'élément image.
+  // Lien https de l'élément image ou vidéo.
   src: lien.optional(),
+  // Étape 27 : élément vidéo. debutSource et vitesse disent quel passage
+  // joue pendant le plan, comme la vidéo de fond. volume 0 coupe le son.
+  debutSource: moment.default(0),
+  vitesse: z.number().min(0.25).max(4).default(1),
+  volume: z.number().min(0).max(2).default(0),
+  // Étape 27 : détourage du sujet, image ou vidéo seulement. Le contour
+  // calculé vit dans masqueLibre, ce champ garde le mode et les réglages.
+  detourage: schemaDetourage.optional(),
   // Étape 16 : points d'un tracé libre, en % du cadre, dans l'ordre du dessin.
   points: z.array(z.object({ x: z.number().min(-100).max(200), y: z.number().min(-100).max(200) })).max(200).default([]),
   // Étape 16 : le trait se dessine entre debut et debut plus duree, en secondes
@@ -719,6 +771,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   let totalFlous = 0;
   // Étape 25 : plafond technique d'expressions dans toute la scène.
   let totalExpressions = 0;
+  // Étape 27 : plafond technique de sujets détourés dans la scène.
+  let totalDetourages = 0;
   const visiter = (niveau: ElementLibre[], profondeur: number) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
     // Étape 25 : dépendances du niveau, parentage et cibles d'expressions
@@ -770,8 +824,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
         erreurs.push(`${e.id} : seuls les groupes contiennent des enfants`);
       // Étape 23 : la déformation vaut pour les éléments en boîte. Sur un
       // groupe, déforme ses enfants ou déplace le groupe d'un bloc.
-      if (e.deformation && !["texte", "compteur", "image", "rectangle", "cercle"].includes(e.type))
-        erreurs.push(`${e.id} : déformation seulement pour texte, compteur, image, rectangle et cercle, pas pour ${e.type}`);
+      if (e.deformation && !["texte", "compteur", "image", "video", "rectangle", "cercle"].includes(e.type))
+        erreurs.push(`${e.id} : déformation seulement pour texte, compteur, image, vidéo, rectangle et cercle, pas pour ${e.type}`);
       if (
         e.deformation &&
         e.type !== "texte" &&
@@ -845,6 +899,19 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
       // niveau le plus haut, sans parent ni groupe contenant.
       if (e.suivi && profondeur > 1)
         erreurs.push(`${e.id} : suivi de mouvement seulement au niveau le plus haut, pas dans un groupe`);
+      // Étape 27 : le détourage vaut pour une image ou une vidéo avec
+      // un lien source. Prêt veut dire contour présent dans masqueLibre.
+      if (e.detourage) {
+        totalDetourages++;
+        if (e.type !== "image" && e.type !== "video")
+          erreurs.push(`${e.id} : détourage seulement pour une image ou une vidéo, pas pour ${e.type}`);
+        if (!e.src)
+          erreurs.push(`${e.id} : détourage sans lien source, donne src de l'image ou de la vidéo`);
+        if (e.detourage.etat === "prete" && !e.masqueLibre)
+          erreurs.push(`${e.id} : détourage dit prêt sans contour, pose masqueLibre ou repasse en a-detourer`);
+        if (e.detourage.mode === "masque-anime" && e.detourage.etat === "prete" && !(e.masqueLibre?.imagesCles.length))
+          erreurs.push(`${e.id} : masque animé prêt sans image clé de contour, anime masqueLibre.imagesCles`);
+      }
       if (e.suivi && e.parent)
         erreurs.push(`${e.id} : suivi de mouvement et parent en même temps refusés, choisis l'un des deux`);
       if (e.parent) {
@@ -873,6 +940,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
     erreurs.push(`trop d'éléments avec flou de mouvement : ${totalFlous} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
   if (totalExpressions > 120)
     erreurs.push(`trop d'expressions : ${totalExpressions} dans la scène, 120 au plus (plafond technique pour le téléphone)`);
+  if (totalDetourages > 4)
+    erreurs.push(`trop de sujets détourés : ${totalDetourages} dans la scène, 4 au plus (plafond technique pour le téléphone)`);
   if (totalParticules > 600)
     erreurs.push(`trop de particules : ${totalParticules} dans la scène, 600 au plus (plafond technique pour le téléphone)`);
   return erreurs;
