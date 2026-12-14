@@ -15,6 +15,7 @@ import {
 } from "../../src/projet";
 import exemple from "../../projets/exemple-decryptage.json";
 import { Icone, type NomIcone } from "./Icone";
+import { codeAppareil, dureeMedia, envoyerFichier, estAppaire, oublierAppareil, utiliserCode } from "./stockage";
 
 const CLE = "montage-projet";
 const LIEN_RENDU = "https://github.com/Maxesca2325/montage-rendu/actions/workflows/rendu-projet.yml";
@@ -312,6 +313,25 @@ export const App = () => {
     setFeuille("reglages");
   };
 
+  const ajouterSon = (src: string, duree: number | null) => {
+    const calque: Calque = {
+      id: id(),
+      type: "son",
+      debut: arrondi(temps),
+      duree: duree ? Math.max(0.5, arrondi(duree)) : Math.max(2, arrondi(total - temps)),
+      src,
+      debutSource: 0,
+      volume: 1,
+      fondu: 1,
+    };
+    changer((p) => {
+      p.calques.push(calque);
+      return p;
+    });
+    setChoix({ type: "calque", id: calque.id });
+    setFeuille(null);
+  };
+
   const couper = () => {
     if (planChoisi) {
       const debuts = debutsPlans(projet.plans);
@@ -585,8 +605,19 @@ export const App = () => {
           ) : null}
           {feuille === "media" ? (
             <AjoutLien
-              explication="Colle le lien https d'une photo ou d'une vidéo MP4. L'envoi direct depuis ton téléphone arrive à une prochaine étape."
+              explication="Ou colle le lien https d'une photo ou d'une vidéo MP4."
               choixType
+              accepter="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp"
+              ajouterFichier={(src, type, d) =>
+                ajouterPlan({
+                  id: id(),
+                  duree: type === "video" && d ? Math.max(0.5, Math.min(60, arrondi(d))) : 3,
+                  contenu:
+                    type === "image"
+                      ? { type: "image", src, noirEtBlanc: false, zoom: true }
+                      : { type: "video", src, debutSource: 0, volume: 1, noirEtBlanc: false, zoom: false },
+                })
+              }
               ajouter={(src, type) =>
                 ajouterPlan({
                   id: id(),
@@ -601,25 +632,10 @@ export const App = () => {
           ) : null}
           {feuille === "son" ? (
             <AjoutLien
-              explication="Colle le lien https d'un son ou d'une musique (MP3 ou M4A). Il commence à la tête de lecture."
-              ajouter={(src) => {
-                const calque: Calque = {
-                  id: id(),
-                  type: "son",
-                  debut: arrondi(temps),
-                  duree: Math.max(2, arrondi(total - temps)),
-                  src,
-                  debutSource: 0,
-                  volume: 1,
-                  fondu: 1,
-                };
-                changer((p) => {
-                  p.calques.push(calque);
-                  return p;
-                });
-                setChoix({ type: "calque", id: calque.id });
-                setFeuille(null);
-              }}
+              explication="Ou colle le lien https d'un son ou d'une musique (MP3 ou M4A). Il commence à la tête de lecture."
+              accepter="audio/mpeg,audio/mp4,audio/aac,audio/x-m4a,audio/wav"
+              ajouterFichier={(src, _type, d) => ajouterSon(src, d)}
+              ajouter={(src) => ajouterSon(src, null)}
             />
           ) : null}
           {feuille === "projet" ? (
@@ -663,6 +679,7 @@ export const App = () => {
                 </button>
               </div>
               <p className="discret">Ton projet est gardé sur ce téléphone. Annuler marche aussi après un import ou un nouveau projet.</p>
+              <Appareil />
             </div>
           ) : null}
         </FeuilleBas>
@@ -862,13 +879,64 @@ const FeuilleBas: React.FC<{ titre: string; fermer: () => void; children: React.
 const AjoutLien: React.FC<{
   explication: string;
   choixType?: boolean;
+  accepter?: string;
+  ajouterFichier?: (src: string, type: "image" | "video", duree: number | null) => void;
   ajouter: (src: string, type: "image" | "video") => void;
-}> = ({ explication, choixType, ajouter }) => {
+}> = ({ explication, choixType, accepter, ajouterFichier, ajouter }) => {
   const [src, setSrc] = useState("");
   const [type, setType] = useState<"image" | "video">("video");
+  const [avance, setAvance] = useState<number | null>(null);
+  const [erreur, setErreur] = useState("");
   const valide = /^https:\/\/\S+$/.test(src.trim());
+
+  const choisirFichier = () => {
+    const entree = document.createElement("input");
+    entree.type = "file";
+    if (accepter) entree.accept = accepter;
+    entree.onchange = async () => {
+      const f = entree.files?.[0];
+      if (!f || !ajouterFichier) return;
+      setErreur("");
+      if (f.size > 50 * 1024 * 1024) {
+        setErreur(`Ce fichier fait ${Math.round(f.size / 1048576)} Mo, et la limite est de 50 Mo. Raccourcis la vidéo ou baisse sa qualité, puis réessaie.`);
+        return;
+      }
+      try {
+        setAvance(0);
+        const duree = await dureeMedia(f);
+        const url = await envoyerFichier(f, setAvance);
+        ajouterFichier(url, f.type.startsWith("image") ? "image" : "video", duree);
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        setErreur(
+          code === "deja_appaire" || code === "appareil_inconnu"
+            ? "Un autre appareil est déjà relié à ton espace. Sur cet appareil-là, ouvre Projet, copie le code de l'appareil, puis colle-le ici dans Projet."
+            : (e as Error).message,
+        );
+      } finally {
+        setAvance(null);
+      }
+    };
+    entree.click();
+  };
+
   return (
     <>
+      {ajouterFichier ? (
+        <>
+          <button className="principal large" onClick={choisirFichier} disabled={avance !== null}>
+            <Icone nom="exporter" taille={18} />
+            {avance === null ? "Depuis ton téléphone" : `Envoi… ${Math.round(avance * 100)} %`}
+          </button>
+          {avance !== null ? (
+            <div className="barre-envoi">
+              <i style={{ width: `${Math.round(avance * 100)}%` }} />
+            </div>
+          ) : null}
+          {erreur ? <p className="erreur-envoi">{erreur}</p> : null}
+          <p className="discret">Jusqu'à 50 Mo par fichier, dans ton espace privé de 300 Mo.</p>
+        </>
+      ) : null}
       {choixType ? (
         <div className="segment">
           <button className={type === "video" ? "actif" : ""} onClick={() => setType("video")}>
@@ -880,12 +948,76 @@ const AjoutLien: React.FC<{
         </div>
       ) : null}
       <label>Lien</label>
-      <input value={src} onChange={(e) => setSrc(e.target.value)} placeholder="https://…" inputMode="url" autoFocus />
+      <input value={src} onChange={(e) => setSrc(e.target.value)} placeholder="https://…" inputMode="url" />
       <p className="discret">{explication}</p>
-      <button className="principal large" disabled={!valide} onClick={() => ajouter(src.trim(), type)}>
-        Ajouter
+      <button className="large" disabled={!valide} onClick={() => ajouter(src.trim(), type)}>
+        Ajouter le lien
       </button>
     </>
+  );
+};
+
+const Appareil: React.FC = () => {
+  const [relie, setRelie] = useState(estAppaire());
+  const [code, setCode] = useState("");
+  const [info, setInfo] = useState("");
+  return (
+    <div className="appareil">
+      <label>Cet appareil</label>
+      <p className="discret">
+        {relie
+          ? "Relié à ton espace privé. Pour envoyer aussi depuis un autre appareil, copie ce code et colle-le là-bas."
+          : "Pas encore relié. Il se relie tout seul à ton premier envoi, ou avec le code d'un appareil déjà relié."}
+      </p>
+      <div className="ligne-boutons">
+        {relie ? (
+          <button
+            onClick={async () => {
+              await navigator.clipboard.writeText(codeAppareil()).catch(() => undefined);
+              setInfo("Code copié. Garde-le pour toi : il ouvre ton espace.");
+            }}
+          >
+            Copier le code
+          </button>
+        ) : null}
+        {relie ? (
+          <button
+            onClick={async () => {
+              if (!window.confirm("Retirer cet appareil de ton espace ? Les fichiers déjà envoyés restent.")) return;
+              try {
+                await oublierAppareil();
+                setRelie(false);
+                setInfo("Cet appareil n'est plus relié.");
+              } catch (e) {
+                setInfo((e as Error).message);
+              }
+            }}
+          >
+            Retirer l'appareil
+          </button>
+        ) : null}
+      </div>
+      {!relie ? (
+        <div className="ligne-boutons" style={{ marginTop: 8 }}>
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code d'un appareil relié" />
+          <button
+            onClick={async () => {
+              try {
+                await utiliserCode(code);
+                setRelie(true);
+                setCode("");
+                setInfo("Appareil relié.");
+              } catch (e) {
+                setInfo((e as Error).message);
+              }
+            }}
+          >
+            Relier
+          </button>
+        </div>
+      ) : null}
+      {info ? <p className="discret">{info}</p> : null}
+    </div>
   );
 };
 

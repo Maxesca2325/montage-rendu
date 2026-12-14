@@ -203,3 +203,9 @@ a { color: var(--accent-2); }
 @keyframes glisse { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fondu { from { opacity: 0; } to { opacity: 1; } }
 @keyframes monte { from { transform: translate(-50%, 8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+.barre-envoi { height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; margin-top: 10px; }
+.barre-envoi i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.erreur-envoi { color: var(--danger); font-size: 13px; margin: 10px 0 0; }
+.appareil { border-top: 1px solid var(--ligne); padding-top: 4px; }
+.appareil input { min-height: 40px; }
