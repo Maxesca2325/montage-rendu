@@ -91,6 +91,16 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
   const [titre, setTitre] = useState("");
   const [niche, setNiche] = useState("");
   const [style, setStyle] = useState("");
+  const [rechercheNiche, setRechercheNiche] = useState("");
+  const sansAccent = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const nichesVisibles = NICHES.filter((n) => {
+    if (n.id === niche) return true;
+    const q = sansAccent(rechercheNiche.trim());
+    if (!q) return true;
+    const texte = sansAccent([n.nom, ...n.sousNiches.map((x) => x.nom), ...n.styles.map((x) => x.nom)].join(" "));
+    return q.split(/\s+/).every((mot) => texte.includes(mot));
+  });
+  const totalStyles = NICHES.reduce((t, n) => t + n.styles.length, 0);
   const ficheNiche = NICHES.find((n) => n.id === niche);
   const styleChoisi = ficheNiche?.styles.find((x) => x.id === style);
   const [message, setMessage] = useState("");
@@ -188,6 +198,13 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
               <label>Titre</label>
               <input value={titre} onChange={(e) => setTitre(e.target.value)} placeholder="Sans titre" maxLength={120} />
               <label>Niche</label>
+              <input
+                className="recherche-niche"
+                value={rechercheNiche}
+                onChange={(e) => setRechercheNiche(e.target.value)}
+                placeholder={`Chercher parmi ${NICHES.length} niches et ${totalStyles} styles`}
+                aria-label="Chercher une niche ou un style"
+              />
               <select
                 value={niche}
                 onChange={(e) => {
@@ -196,12 +213,13 @@ export const Accueil: React.FC<{ ouvrir: (id: string) => void }> = ({ ouvrir }) 
                 }}
               >
                 <option value="">Sans style imposé</option>
-                {NICHES.map((n) => (
+                {nichesVisibles.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.nom}
                   </option>
                 ))}
               </select>
+              {nichesVisibles.length === 0 ? <p className="discret note-style">Aucune niche ne correspond à cette recherche.</p> : null}
               {ficheNiche ? (
                 <div className="choix-style">
                   {ficheNiche.styles.map((x) => (
