@@ -103,8 +103,18 @@ const filtreCouleur = (plan: Plan) => {
   };
 };
 
-/** Le plan avec ses images clés, sa transition d'entrée et sa couleur. */
-const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNode }> = ({ plan, avance, children }) => {
+/** Le plan avec ses images clés, sa transition d'entrée et sa couleur. Le flou de mouvement
+ *  entoure tout le plan habillé, pour que le mouvement lui-même laisse une traînée. */
+const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNode }> = (props) =>
+  props.plan.flouMouvement ? (
+    <CameraMotionBlur shutterAngle={180} samples={6}>
+      <HabillageSimple {...props} />
+    </CameraMotionBlur>
+  ) : (
+    <HabillageSimple {...props} />
+  );
+
+const HabillageSimple: React.FC<{ plan: Plan; avance: number; children: React.ReactNode }> = ({ plan, avance, children }) => {
   const frame = useCurrentFrame();
   // Les images clés comptent depuis l'apparition du plan.
   const v = valeursImagesCles(plan.imagesCles, frame / FPS);
@@ -113,13 +123,7 @@ const Habillage: React.FC<{ plan: Plan; avance: number; children: React.ReactNod
   return (
     <AbsoluteFill style={{ opacity: e.opacite * v.opacite, transform: `translate(${e.x}%, ${e.y}%) scale(${e.echelle})` }}>
       <AbsoluteFill style={{ transform: `translate(${v.x}%, ${v.y}%) scale(${v.echelle}) rotate(${v.rotation}deg)`, filter }}>
-        {plan.flouMouvement ? (
-          <CameraMotionBlur shutterAngle={180} samples={6}>
-            {children}
-          </CameraMotionBlur>
-        ) : (
-          children
-        )}
+        {children}
         {temperature !== 0 ? (
           <AbsoluteFill style={{ background: temperature > 0 ? "#ff8a2a" : "#2a7bff", mixBlendMode: "soft-light", opacity: Math.abs(temperature) * 0.5 }} />
         ) : null}
