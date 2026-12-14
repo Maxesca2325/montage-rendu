@@ -1,0 +1,84 @@
+name: Rendu d'un projet
+
+# Rend un projet de montage en MP4 et le range dans une release privée de ce dépôt.
+# Lancé à la main depuis l'onglet Actions, ou plus tard par l'éditeur et le serveur MCP.
+on:
+  workflow_dispatch:
+    inputs:
+      fichier:
+        description: "Fichier du projet dans le dépôt"
+        default: "projets/exemple-decryptage.json"
+        required: false
+      projet:
+        description: "Ou le projet lui-même, en JSON (prioritaire sur le fichier)"
+        required: false
+      format:
+        description: "Forcer le format (laisser vide pour garder celui du projet)"
+        type: choice
+        options: ["", "9:16", "16:9"]
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  rendu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Noter l'heure de départ
+        run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci --no-audit --no-fund
+
+      - name: Préparer le projet
+        env:
+          PROJET: ${{ inputs.projet }}
+          FICHIER: ${{ inputs.fichier }}
+          FORMAT: ${{ inputs.format }}
+        run: |
+          mkdir -p out
+          if [ -n "$PROJET" ]; then printf '%s' "$PROJET" > out/projet.json; else cp -- "$FICHIER" out/projet.json; fi
+          if [ -n "$FORMAT" ]; then jq --arg f "$FORMAT" '.format = $f' out/projet.json > out/p.json && mv out/p.json out/projet.json; fi
+          node scripts/verifier.mjs out/projet.json
+          jq '{projet: .}' out/projet.json > out/props.json
+          echo "TITRE=$(jq -r .titre out/projet.json)" >> "$GITHUB_ENV"
+          echo "FORMAT_FINAL=$(jq -r .format out/projet.json)" >> "$GITHUB_ENV"
+
+      - name: Préparer le navigateur de Remotion
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libnss3 libdbus-1-3 libatk1.0-0 libasound2t64 libxrandr2 libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libgbm-dev libcups2 libcairo2 libpango-1.0-0 libatk-bridge2.0-0 > /dev/null
+          npx remotion browser ensure
+
+      - name: Rendre la vidéo
+        run: |
+          T=$(date +%s)
+          npx remotion render Montage out/video.mp4 --props=out/props.json
+          echo "T_RENDU=$(( $(date +%s) - T ))" >> "$GITHUB_ENV"
+
+      - name: Ranger le MP4 dans une release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TOTAL=$(( $(date +%s) - T0 ))
+          TAILLE=$(du -h out/video.mp4 | cut -f1)
+          {
+            echo "## $TITRE ($FORMAT_FINAL)"
+            echo ""
+            echo "- Rendu : $T_RENDU s"
+            echo "- Total du travail : $TOTAL s"
+            echo "- Taille du MP4 : $TAILLE"
+          } >> "$GITHUB_STEP_SUMMARY"
+          NOM="video-${{ github.run_number }}"
+          gh release create "$NOM" out/video.mp4 out/projet.json \
+            --title "$TITRE ($FORMAT_FINAL) n°${{ github.run_number }}" \
+            --notes "Rendu en ${T_RENDU} s, travail complet en ${TOTAL} s, MP4 de ${TAILLE}."
