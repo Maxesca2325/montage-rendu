@@ -264,7 +264,7 @@ export async function rendreApercuPng(
         return e.src ? `<g opacity="${op}" transform="${trans}"><image href="${esc(e.src)}" x="${(-lw / 2).toFixed(1)}" y="${(-lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" preserveAspectRatio="xMidYMid slice"/></g>` : "";
       }
       const texteAffiche = e.type === "compteur" && e.compteur
-        ? texteCompteur(e.compteur, tDansPlan)
+        ? texteCompteur(e.compteur, tDansPlan, { expressions: e.expressions, dureePlan: planActif.duree })
         : e.texteMode === "aucun"
           ? e.texte
           : e.texteMode === "mot"
@@ -327,6 +327,9 @@ export async function rendreApercuPng(
     // directionnel selon la vitesse mesurée, lueur et ombre, masques.
     const morceaux = sceneAplatie(planActif.contenu.elements, planActif.contenu.camera, tDansPlan, w / h, {
       flouMouvement: planActif.contenu.flouMouvement,
+      // Étape 25 : même durée de plan que le rendu, pour les expressions
+      // progression et compteur-progression.
+      dureePlan: planActif.duree,
     })
       .map((plat) => {
         let sortie = dessiner(plat);

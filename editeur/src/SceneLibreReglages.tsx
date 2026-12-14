@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
+import { COURBES_NOMS, EFFETS_PARTICULES, FONDS_3D, type ContenuSceneLibre, type Deformation, type EffetParticules, type ElementLibre, type Etalonnage, type Expression, type FlouMouvement, type Fond3D, type ImageCleCamera, type MasqueLibre, type Particules, type Plan, type PointMasque } from "../../src/projet";
 import { reglagesParticules } from "../../src/sceneLibreLogique";
 import { Curseur } from "./Effets";
 
@@ -28,6 +28,11 @@ import { Curseur } from "./Effets";
 // curseurs, au niveau de la scène (grain et vignettage compris) et sur
 // l'élément choisi. Les images clés posées par l'IA restent intactes :
 // quand un réglage est animé, on le dit et on ne casse rien.
+// Étape 25 : expressions simples. On voit les règles de l'élément choisi,
+// on règle leurs chiffres aux curseurs, on change de cible, on en retire
+// une, ou on en ajoute une simple. Les cibles proposées ne créent pas de
+// cycle, et grouper, sortir ou retirer nettoie les cibles devenues
+// invalides au lieu de casser la scène.
 
 const NOMS_TYPES: Record<ElementLibre["type"], string> = {
   texte: "Texte",
@@ -110,6 +115,7 @@ const nouvelElementTexte = (id: string, ordre: number): ElementLibre => ({
   ordre,
   profondeur: 0,
   imagesCles: [],
+  expressions: [],
   enfants: [],
 });
 
@@ -140,6 +146,24 @@ const FLOU_DEFAUT: FlouMouvement = { intensite: 1, seuil: 25, maxFlou: 36, image
 const DEFORMATION_DEFAUT: Deformation = {
   echelleX: 1, echelleY: 1, inclinaisonX: 0, inclinaisonY: 0,
   rotationX: 0, rotationY: 0, courbure: 0, perspective: 900, imagesCles: [],
+};
+
+const NOMS_REGLES: Record<Expression["regle"], string> = {
+  suivre: "Suit un élément, avec retard",
+  regarder: "Regarde vers un élément",
+  osciller: "Oscille tout seul",
+  boucle: "Rejoue ses images clés en boucle",
+  progression: "Lié à la progression du plan",
+  "compteur-progression": "Compteur lié à la progression du plan",
+  "decalage-cles": "Copie les images clés d'un élément, décalées",
+};
+
+const NOMS_PROPRIETES: Record<string, string> = {
+  x: "Gauche droite",
+  y: "Haut bas",
+  rotation: "Rotation",
+  echelle: "Taille",
+  opacite: "Opacité",
 };
 
 const NOMS_COURBES: Record<ImageCleCamera["courbe"], string> = {
@@ -429,6 +453,13 @@ export const ReglagesSceneLibre: React.FC<{
       };
       // Ceux qui suivaient l'élément suivent maintenant le groupe.
       for (const e of niveau) if (e.parent === cible.id) e.parent = groupeId;
+      // Étape 25 : les expressions qui visaient l'élément visent le
+      // groupe, celles de l'enfant vers l'extérieur du groupe partent,
+      // car une cible doit rester au même niveau.
+      for (const e of niveau)
+        for (const ex of e.expressions)
+          if ("cible" in ex && ex.cible === cible.id) ex.cible = groupeId;
+      enfant.expressions = enfant.expressions.filter((ex) => !("cible" in ex));
     });
     setChoisi(groupeId);
   };
@@ -455,6 +486,13 @@ export const ReglagesSceneLibre: React.FC<{
       sorti.parent = groupe.parent;
       sorti.ordre = groupe.ordre;
       for (const e of groupe.enfants) if (e.parent === sorti.id) e.parent = undefined;
+      // Étape 25 : les cibles d'expressions restées dans le groupe ne
+      // sont plus au même niveau, on retire ces règles des deux côtés.
+      sorti.expressions = sorti.expressions.filter((ex) => !("cible" in ex));
+      for (const e of groupe.enfants)
+        e.expressions = e.expressions.filter(
+          (ex) => !("cible" in ex && ex.cible === sorti.id),
+        );
       niveauGroupe.splice(niveauGroupe.findIndex((e) => e.id === groupeId) + 1, 0, sorti);
     });
   };
@@ -480,6 +518,12 @@ export const ReglagesSceneLibre: React.FC<{
           e.parent = cible.parent;
         }
       }
+      // Étape 25 : les expressions qui visaient l'élément retiré partent
+      // avec lui, au lieu de viser un élément disparu.
+      for (const e of niveau)
+        e.expressions = e.expressions.filter(
+          (ex) => !("cible" in ex && ex.cible === cible.id),
+        );
       if (cible.type === "groupe") {
         const remontes = cible.enfants.map((enfant) => ({
           ...enfant,
@@ -489,6 +533,9 @@ export const ReglagesSceneLibre: React.FC<{
           y2: enfant.y2 !== undefined ? enfant.y2 + cible.y : undefined,
           points: enfant.points.map((pt) => ({ x: pt.x + cible.x, y: pt.y + cible.y })),
           parent: enfant.parent === cible.id ? cible.parent : enfant.parent,
+          expressions: enfant.expressions.filter(
+            (ex) => !("cible" in ex && ex.cible === cible.id),
+          ),
         }));
         niveau.splice(index, 1, ...remontes);
       } else {
@@ -498,21 +545,65 @@ export const ReglagesSceneLibre: React.FC<{
     setChoisi(null);
   };
 
-  // Parents possibles : même niveau, pas soi-même, pas un élément qui suit
-  // déjà l'élément choisi (sinon cycle).
-  const parentsPossibles = entree
-    ? entree.niveau.filter((e) => {
-        if (e.id === element?.id) return false;
-        let courant: ElementLibre | undefined = e;
-        const vus = new Set<string>();
-        while (courant?.parent && !vus.has(courant.id)) {
-          if (courant.parent === element?.id) return false;
-          vus.add(courant.id);
-          courant = entree.niveau.find((n) => n.id === courant?.parent);
-        }
-        return true;
-      })
+  // Dépendances d'un élément du niveau : parent et cibles d'expressions.
+  // Sert à ne proposer ni parent ni cible qui créerait un cycle.
+  const dependDe = (depart: ElementLibre, cherche: string, niveau: ElementLibre[]): boolean => {
+    const vus = new Set<string>();
+    const pile = [depart];
+    while (pile.length) {
+      const courant = pile.pop()!;
+      if (vus.has(courant.id)) continue;
+      vus.add(courant.id);
+      const suites = [
+        ...(courant.parent ? [courant.parent] : []),
+        ...courant.expressions.flatMap((ex) => ("cible" in ex ? [ex.cible] : [])),
+      ];
+      if (suites.includes(cherche)) return true;
+      for (const id of suites) {
+        const autre = niveau.find((n) => n.id === id);
+        if (autre) pile.push(autre);
+      }
+    }
+    return false;
+  };
+
+  // Parents possibles : même niveau, pas soi-même, pas un élément qui
+  // dépend déjà de l'élément choisi, parentage et expressions compris.
+  const parentsPossibles = entree && element
+    ? entree.niveau.filter(
+        (e) => e.id !== element.id && !dependDe(e, element.id, entree.niveau),
+      )
     : [];
+
+  // Étape 25 : expressions de l'élément choisi, cibles possibles sans
+  // cycle, réglage et retrait règle par règle.
+  const expressions = element?.expressions ?? [];
+  const ciblesPossibles = entree && element
+    ? entree.niveau.filter(
+        (e) => e.id !== element.id && !dependDe(e, element.id, entree.niveau),
+      )
+    : [];
+  const ciblesAvecCles = ciblesPossibles.filter((e) => e.imagesCles.length > 0);
+  const aRegle = (regle: Expression["regle"]) =>
+    expressions.some((ex) => ex.regle === regle);
+  const changerExpression = (index: number, patch: Record<string, unknown>) => {
+    if (!element) return;
+    modifier((p) => {
+      if (p.contenu.type !== "scene-libre") return;
+      const cible = trouver(p.contenu.elements, element.id);
+      if (cible?.expressions[index])
+        Object.assign(cible.expressions[index], patch);
+    });
+  };
+  const ajouterExpression = (expression: Expression) => {
+    if (!element || expressions.length >= 8) return;
+    memoriser();
+    changerElement({ expressions: [...expressions, expression] });
+  };
+  const retirerExpression = (index: number) => {
+    memoriser();
+    changerElement({ expressions: expressions.filter((_, i) => i !== index) });
+  };
 
   const libelle = (e: ElementLibre) =>
     `${NOMS_TYPES[e.type]}${e.texte ? ` : ${e.texte.slice(0, 18)}` : ""}`;
@@ -1250,6 +1341,198 @@ export const ReglagesSceneLibre: React.FC<{
               </div>
             </>
           )}
+
+
+          <label>Expressions simples</label>
+          <p className="discret">
+            Des règles sûres qui lient cet élément aux autres ou au plan, sans code.
+            L'IA peut en poser de plus fines, ici on règle l'essentiel.
+          </p>
+          {expressions.map((ex, index) => (
+            <div key={index}>
+              <p className="discret">
+                <strong>{NOMS_REGLES[ex.regle]}</strong>
+                {"propriete" in ex ? `, ${NOMS_PROPRIETES[ex.propriete].toLowerCase()}` : ""}
+              </p>
+              {"cible" in ex ? (
+                <div className="puces">
+                  {(ex.regle === "decalage-cles" ? ciblesAvecCles : ciblesPossibles).map((e) => (
+                    <button
+                      key={e.id}
+                      className={ex.cible === e.id ? "actif" : ""}
+                      onClick={() => { memoriser(); changerExpression(index, { cible: e.id }); }}
+                    >
+                      {libelle(e)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {ex.regle === "suivre" ? (
+                <>
+                  <Curseur libelle="Retard (s)" valeur={ex.retard} min={0} max={5} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { retard: Math.round(v * 20) / 20 })} />
+                  <Curseur libelle="Amorti, douceur du suivi (s)" valeur={ex.amorti} min={0} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { amorti: Math.round(v * 20) / 20 })} />
+                  <Curseur libelle="Force du suivi" valeur={ex.force} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { force: v })} />
+                  <Curseur libelle="Décalage gauche droite (%)" valeur={ex.decalageX} min={-50} max={50} pas={1} memoriser={memoriser} changer={(v) => changerExpression(index, { decalageX: v })} />
+                  <Curseur libelle="Décalage haut bas (%)" valeur={ex.decalageY} min={-50} max={50} pas={1} memoriser={memoriser} changer={(v) => changerExpression(index, { decalageY: v })} />
+                </>
+              ) : null}
+              {ex.regle === "regarder" ? (
+                <>
+                  <Curseur libelle="Correction d'angle (°)" valeur={ex.decalageAngle} min={-180} max={180} pas={1} memoriser={memoriser} changer={(v) => changerExpression(index, { decalageAngle: v })} />
+                  <Curseur libelle="Force du regard" valeur={ex.force} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { force: v })} />
+                </>
+              ) : null}
+              {ex.regle === "osciller" ? (
+                <>
+                  <div className="puces">
+                    {(["x", "y", "rotation", "echelle", "opacite"] as const)
+                      .filter((propriete) => propriete === ex.propriete
+                        || !expressions.some((autre) => autre.regle === "osciller" && autre.propriete === propriete))
+                      .map((propriete) => (
+                        <button
+                          key={propriete}
+                          className={ex.propriete === propriete ? "actif" : ""}
+                          onClick={() => {
+                            memoriser();
+                            const amplitudes = { x: 3, y: 3, rotation: 5, echelle: 0.12, opacite: 0.2 };
+                            changerExpression(index, { propriete, amplitude: amplitudes[propriete] });
+                          }}
+                        >
+                          {NOMS_PROPRIETES[propriete]}
+                        </button>
+                      ))}
+                  </div>
+                  <Curseur libelle="Amplitude" valeur={ex.amplitude} min={0} max={ex.propriete === "rotation" ? 60 : ex.propriete === "x" || ex.propriete === "y" ? 50 : 1} pas={ex.propriete === "echelle" || ex.propriete === "opacite" ? 0.01 : 0.5} memoriser={memoriser} changer={(v) => changerExpression(index, { amplitude: v })} />
+                  <Curseur libelle="Période d'un aller-retour (s)" valeur={ex.periode} min={0.2} max={10} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { periode: Math.round(v * 10) / 10 })} />
+                  <Curseur libelle="Phase, décalage du départ" valeur={ex.phase} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { phase: v })} />
+                </>
+              ) : null}
+              {ex.regle === "boucle" ? (
+                <>
+                  <div className="puces">
+                    <button className={ex.mode === "boucle" ? "actif" : ""} onClick={() => { memoriser(); changerExpression(index, { mode: "boucle" }); }}>
+                      Recommence
+                    </button>
+                    <button className={ex.mode === "aller-retour" ? "actif" : ""} onClick={() => { memoriser(); changerExpression(index, { mode: "aller-retour" }); }}>
+                      Aller-retour
+                    </button>
+                  </div>
+                  <Curseur libelle="Période (s)" valeur={ex.periode} min={0.2} max={10} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { periode: Math.round(v * 10) / 10 })} />
+                  <Curseur libelle="Début (s)" valeur={ex.debut} min={0} max={20} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { debut: Math.round(v * 10) / 10 })} />
+                </>
+              ) : null}
+              {ex.regle === "progression" ? (
+                <>
+                  <div className="puces">
+                    {(["opacite", "echelle", "rotation", "x", "y"] as const)
+                      .filter((propriete) => propriete === ex.propriete
+                        || !expressions.some((autre) => autre.regle === "progression" && autre.propriete === propriete))
+                      .map((propriete) => (
+                        <button
+                          key={propriete}
+                          className={ex.propriete === propriete ? "actif" : ""}
+                          onClick={() => {
+                            memoriser();
+                            const valeurs = {
+                              opacite: [0, 1], echelle: [0.8, 1.1], rotation: [0, 20],
+                              x: [-10, 10], y: [-10, 10],
+                            } as const;
+                            changerExpression(index, {
+                              propriete, de: valeurs[propriete][0], a: valeurs[propriete][1],
+                            });
+                          }}
+                        >
+                          {NOMS_PROPRIETES[propriete]}
+                        </button>
+                      ))}
+                  </div>
+                  <Curseur libelle="Valeur au début du plan" valeur={ex.de} min={ex.propriete === "opacite" ? 0 : ex.propriete === "echelle" ? 0 : ex.propriete === "rotation" ? -180 : -100} max={ex.propriete === "opacite" ? 1 : ex.propriete === "echelle" ? 4 : ex.propriete === "rotation" ? 180 : 100} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { de: v })} />
+                  <Curseur libelle="Valeur à la fin" valeur={ex.a} min={ex.propriete === "opacite" ? 0 : ex.propriete === "echelle" ? 0 : ex.propriete === "rotation" ? -180 : -100} max={ex.propriete === "opacite" ? 1 : ex.propriete === "echelle" ? 4 : ex.propriete === "rotation" ? 180 : 100} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { a: v })} />
+                  <Curseur libelle="Début (s)" valeur={ex.debut} min={0} max={20} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { debut: Math.round(v * 10) / 10 })} />
+                  {ex.duree !== undefined ? (
+                    <Curseur libelle="Durée de la progression (s)" valeur={ex.duree} min={0.2} max={20} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { duree: Math.round(v * 10) / 10 })} />
+                  ) : (
+                    <p className="discret">Sans durée propre : jusqu'à la fin du plan.</p>
+                  )}
+                </>
+              ) : null}
+              {ex.regle === "compteur-progression" ? (
+                <>
+                  <Curseur libelle="Début (s)" valeur={ex.debut} min={0} max={20} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { debut: Math.round(v * 10) / 10 })} />
+                  {ex.duree !== undefined ? (
+                    <Curseur libelle="Durée (s)" valeur={ex.duree} min={0.2} max={20} pas={0.1} memoriser={memoriser} changer={(v) => changerExpression(index, { duree: Math.round(v * 10) / 10 })} />
+                  ) : (
+                    <p className="discret">Le compteur monte jusqu'à la fin du plan, avec ses valeurs de départ et d'arrivée.</p>
+                  )}
+                </>
+              ) : null}
+              {ex.regle === "decalage-cles" ? (
+                <>
+                  <Curseur libelle="Décalage (s), positif en retard" valeur={ex.decalage} min={-2} max={2} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { decalage: Math.round(v * 20) / 20 })} />
+                  <Curseur libelle="Force de la copie" valeur={ex.force} min={0} max={1} pas={0.05} memoriser={memoriser} changer={(v) => changerExpression(index, { force: v })} />
+                </>
+              ) : null}
+              <div className="puces">
+                <button className="danger" onClick={() => retirerExpression(index)}>
+                  Retirer cette règle
+                </button>
+              </div>
+            </div>
+          ))}
+          <div className="puces">
+            {!aRegle("suivre") && ciblesPossibles.length ? (
+              <button onClick={() => ajouterExpression({
+                regle: "suivre", cible: ciblesPossibles[0].id, retard: 0.3,
+                amorti: 0.4, force: 1, decalageX: 0, decalageY: 0,
+              })}>
+                + Suivre avec retard
+              </button>
+            ) : null}
+            {!aRegle("regarder") && ciblesPossibles.length ? (
+              <button onClick={() => ajouterExpression({
+                regle: "regarder", cible: ciblesPossibles[0].id, decalageAngle: 0, force: 1,
+              })}>
+                + Regarder vers
+              </button>
+            ) : null}
+            {!expressions.some((ex) => ex.regle === "osciller" && ex.propriete === "y") ? (
+              <button onClick={() => ajouterExpression({
+                regle: "osciller", propriete: "y", amplitude: 3, periode: 2,
+                phase: 0, debut: 0, forme: "sinus",
+              })}>
+                + Osciller
+              </button>
+            ) : null}
+            {!aRegle("boucle") && element.imagesCles.length ? (
+              <button onClick={() => ajouterExpression({
+                regle: "boucle", periode: 2, mode: "aller-retour", debut: 0,
+              })}>
+                + Boucler ses clés
+              </button>
+            ) : null}
+            {!expressions.some((ex) => ex.regle === "progression" && ex.propriete === "opacite") ? (
+              <button onClick={() => ajouterExpression({
+                regle: "progression", propriete: "opacite", de: 0, a: 1,
+                debut: 0, courbe: "lineaire",
+              })}>
+                + Opacité selon le plan
+              </button>
+            ) : null}
+            {!aRegle("decalage-cles") && ciblesAvecCles.length ? (
+              <button onClick={() => ajouterExpression({
+                regle: "decalage-cles", cible: ciblesAvecCles[0].id, decalage: 0.2, force: 1,
+              })}>
+                + Copier des clés décalées
+              </button>
+            ) : null}
+            {!aRegle("compteur-progression") && element.type === "compteur" && element.compteur ? (
+              <button onClick={() => ajouterExpression({
+                regle: "compteur-progression", debut: 0, courbe: "lineaire",
+              })}>
+                + Compteur selon le plan
+              </button>
+            ) : null}
+          </div>
 
           <label>Suit un autre élément (parent)</label>
           <div className="puces">

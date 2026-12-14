@@ -12,6 +12,8 @@ import { clipRevelation, courbureUnite, etalonnageCouleurActif, filtreEtalonnage
 // parentage et groupes déjà calculés par aplatirElements.
 // Étape 23 : la déformation entre dans le transform des éléments en boîte,
 // et le masque polygone découpe le dessin fini, dans ElementVue ci-dessous.
+// Étape 25 : les expressions simples sont calculées dans aplatirElements
+// et texteCompteur, partagés avec l'aperçu serveur, donc même image.
 // Étape 24 : étalonnage et flou de mouvement sont des filtres SVG définis
 // une fois par scène, posés ici en CSS url, dans cet ordre : couleur,
 // puis flou directionnel, puis lueur et ombre portée de l'étape 22.
@@ -29,7 +31,7 @@ const filtreElement = (prefixe: string, plat: ElementAplati, k: number): string 
   return morceaux.length ? morceaux.join(" ") : undefined;
 };
 
-const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string }> = ({ plat, t, prefixe }) => {
+const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string; dureePlan: number }> = ({ plat, t, prefixe, dureePlan }) => {
   const { element } = plat;
   const { width, height } = useVideoConfig();
   const k = width / 1080;
@@ -160,7 +162,7 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string 
     >
       {(() => {
         const affiche = element.type === "compteur" && element.compteur
-          ? texteCompteur(element.compteur, t)
+          ? texteCompteur(element.compteur, t, { expressions: element.expressions, dureePlan })
           : element.texte;
         const visibles = element.type === "compteur"
           ? Number.MAX_SAFE_INTEGER
@@ -219,10 +221,10 @@ const ElementDessin: React.FC<{ plat: ElementAplati; t: number; prefixe: string 
 // SVG posée en mask CSS sur tout le cadre, polygone final déjà calculé par
 // aplatirElements et la caméra. Plusieurs masques : couches emboîtées, la
 // partie visible passe tous les masques. Bord doux et inversion compris.
-const ElementVue: React.FC<{ plat: ElementAplati; t: number; prefixe: string }> = ({ plat, t, prefixe }) => {
+const ElementVue: React.FC<{ plat: ElementAplati; t: number; prefixe: string; dureePlan: number }> = ({ plat, t, prefixe, dureePlan }) => {
   const { width, height } = useVideoConfig();
   const k = width / 1080;
-  let dessin = <ElementDessin plat={plat} t={t} prefixe={prefixe} />;
+  let dessin = <ElementDessin plat={plat} t={t} prefixe={prefixe} dureePlan={dureePlan} />;
   for (const masque of plat.masques) {
     const url = masqueCssUrl(masque, width, height, k);
     dessin = (
@@ -248,14 +250,18 @@ const ElementVue: React.FC<{ plat: ElementAplati; t: number; prefixe: string }> 
 export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleurs; duree: number }> = ({
   contenu,
   couleurs,
+  duree,
 }) => {
   const frame = useCurrentFrame();
   const t = frame / FPS;
   const { width, height } = useVideoConfig();
   const k = width / 1080;
   const prefixe = `scene-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  // Étape 25 : dureePlan sert aux expressions progression et
+  // compteur-progression, liées à l'avancement du plan.
   const plats = sceneAplatie(contenu.elements, contenu.camera, t, width / height, {
     flouMouvement: contenu.flouMouvement,
+    dureePlan: duree,
   });
   // Étape 24 : étalonnage de scène, fond compris, puis grain et
   // vignettage par-dessus. Mêmes calculs que l'aperçu serveur.
@@ -290,7 +296,7 @@ export const SceneLibre: React.FC<{ contenu: ContenuSceneLibre; couleurs: Couleu
         }}
       >
         {plats.map((plat) => (
-          <ElementVue key={plat.element.id} plat={plat} t={t} prefixe={prefixe} />
+          <ElementVue key={plat.element.id} plat={plat} t={t} prefixe={prefixe} dureePlan={duree} />
         ))}
       </AbsoluteFill>
       {etalonnageScene.vignettage > 0 ? (

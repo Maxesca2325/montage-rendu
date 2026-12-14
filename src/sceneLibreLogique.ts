@@ -2,7 +2,7 @@
 // L'IA compose sa propre animation : chaque élément libre a sa position, sa
 // taille, sa couleur et ses propres images clés. Ici, seulement les calculs :
 // courbes de vitesse, valeurs d'un élément à un instant, ordre d'empilement.
-import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PointMasque } from "./projet";
+import type { CameraScene, Deformation, EffetParticules, ElementLibre, Etalonnage, Expression, FlouMouvement, ImageCle, ImageCleCamera, MasqueLibre, PointMasque } from "./projet";
 
 // Courbes de vitesse. Les valeurs de contrôle sont celles de Material 3,
 // déjà utilisées pour les images clés des plans entiers. La résolution de la
@@ -101,13 +101,80 @@ export const unitesVisibles = (
   return Math.min(total, Math.floor((t - debut) / Math.max(0.01, pas)) + 1);
 };
 
+// Étape 25 : expressions simples, fonctions pures partagées par le rendu
+// Remotion et l'aperçu serveur. Liste fermée de règles, aucun code libre,
+// aucun hasard, aucun état gardé entre deux images : même scène et même
+// instant donnent exactement la même image partout, et on peut sauter à
+// n'importe quel instant du plan. Le calcul des valeurs d'un élément avec
+// ses expressions vit dans aplatirElements, car suivre et regarder ont
+// besoin de la position des autres éléments du même niveau.
+
+/** Instant rejoué par la règle boucle : t ramené dans la période. */
+export const tempsBoucle = (
+  t: number,
+  regle: Extract<Expression, { regle: "boucle" }>,
+): number => {
+  if (t <= regle.debut) return t;
+  const ecoule = t - regle.debut;
+  if (regle.mode === "aller-retour") {
+    const cycle = ecoule % (2 * regle.periode);
+    return regle.debut + (cycle <= regle.periode ? cycle : 2 * regle.periode - cycle);
+  }
+  return regle.debut + (ecoule % regle.periode);
+};
+
+/** Valeur signée d'une oscillation à l'instant t, amplitude comprise. */
+export const valeurOscillation = (
+  t: number,
+  regle: Extract<Expression, { regle: "osciller" }>,
+): number => {
+  if (t < regle.debut) return 0;
+  const u = (((t - regle.debut) / regle.periode + regle.phase) % 1 + 1) % 1;
+  const forme =
+    regle.forme === "triangle"
+      ? u < 0.25
+        ? 4 * u
+        : u < 0.75
+          ? 2 - 4 * u
+          : 4 * u - 4
+      : Math.sin(2 * Math.PI * u);
+  return regle.amplitude * forme;
+};
+
+/**
+ * Avancement 0 vers 1 lié au plan : de debut, pendant duree, ou jusqu'à
+ * la fin du plan quand duree est absente et que la durée du plan est
+ * connue. Sans durée de plan connue, repli technique d'une seconde, les
+ * rendus donnent toujours la vraie durée.
+ */
+export const progressionPlan = (
+  t: number,
+  reglage: { debut: number; duree?: number; courbe: ImageCle["courbe"] },
+  dureePlan?: number,
+): number => {
+  const duree =
+    reglage.duree ??
+    (dureePlan !== undefined ? Math.max(0.01, dureePlan - reglage.debut) : 1);
+  return progression(t, { debut: reglage.debut, duree, courbe: reglage.courbe });
+};
+
 /** Valeur d'un compteur à l'instant t, formatée avec ses décimales. */
 export const texteCompteur = (
   compteur: NonNullable<ElementLibre["compteur"]>,
   t: number,
+  options?: { expressions?: Expression[]; dureePlan?: number },
 ): string => {
-  const p = progression(t, compteur);
-  const valeur = compteur.de + (compteur.a - compteur.de) * p;
+  // Étape 25 : compteur-progression lie la valeur à l'avancement du plan.
+  const regle = options?.expressions?.find(
+    (ex): ex is Extract<Expression, { regle: "compteur-progression" }> =>
+      ex.regle === "compteur-progression",
+  );
+  const p = regle
+    ? progressionPlan(t, regle, options?.dureePlan)
+    : progression(t, compteur);
+  const de = regle?.de ?? compteur.de;
+  const a = regle?.a ?? compteur.a;
+  const valeur = de + (a - de) * p;
   const formate = valeur.toLocaleString("fr-FR", {
     minimumFractionDigits: compteur.decimales,
     maximumFractionDigits: compteur.decimales,
@@ -782,58 +849,220 @@ export const calculerFlou = (
 export const filtreFlouSvg = (id: string, flou: FlouCalcule, k: number): string =>
   `<filter id="${id}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${(flou.sigmaX * k).toFixed(2)} ${(flou.sigmaY * k).toFixed(2)}"/></filter>`;
 
-export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9 / 16): ElementAplati[] => {
+export const aplatirElements = (
+  elements: ElementLibre[],
+  t: number,
+  rapport = 9 / 16,
+  options?: { dureePlan?: number },
+): ElementAplati[] => {
   const sortie: { plat: ElementAplati; chemin: number[]; rang: number }[] = [];
   let rang = 0;
+  // Étape 25 : budget de calcul des expressions, plafond technique. Une
+  // scène validée reste très loin dessous, le garde-fou borne les scènes
+  // écrites à la main hors schéma. Déterministe : même scène, même ordre,
+  // même résultat.
+  let budgetExpressions = 20000;
 
   const visiterNiveau = (niveau: ElementLibre[], ancetre: Transforme | null, chemin: number[]) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
     const memo = new Map<string, Transforme>();
 
-    // Position finale d'un élément du niveau, en suivant son parent.
-    // Le schéma refuse les cycles, le garde-fou évite de boucler quand même.
-    const transformeDe = (e: ElementLibre, vus: Set<string>): Transforme => {
+    // Étape 25 : position d'un élément dans l'espace de son niveau, avant
+    // le groupe qui le contient. suivre et regarder travaillent dans cet
+    // espace : la cible est au même niveau, donc le même groupe contenant
+    // s'appliquera aux deux, et le suivi reste juste dans un groupe.
+    type NiveauTr = {
+      x: number; y: number; echelle: number; rotation: number;
+      opacite: number; profondeur: number; valeurs: ValeursElement;
+    };
+    const memoNiveau = new Map<string, NiveauTr>();
+
+    // Inverse de poser : décalage qui pose un point sur le centre voulu.
+    const deposer = (
+      centre: { x: number; y: number },
+      point: { x: number; y: number },
+      rotation: number,
+      echelle: number,
+    ) => {
+      const rad = (-rotation * Math.PI) / 180;
+      const dx = (point.x - centre.x) * rapport;
+      const dy = point.y - centre.y;
+      const ux = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const uy = dx * Math.sin(rad) + dy * Math.cos(rad);
+      const ech = Math.max(1e-6, echelle);
+      return { x: ux / rapport / ech, y: uy / ech };
+    };
+
+    const niveauDe = (e: ElementLibre, instant: number, vus: Set<string>): NiveauTr => {
+      const cle = `${e.id}@${instant.toFixed(6)}`;
+      const deja = memoNiveau.get(cle);
+      if (deja) return deja;
+      const parent =
+        e.parent && e.parent !== e.id && !vus.has(e.parent)
+          ? parId.get(e.parent)
+          : undefined;
+      const tp = parent
+        ? niveauDe(parent, instant, new Set([...vus, e.id]))
+        : undefined;
+      const expressions = e.expressions ?? [];
+      // 1. boucle : les images clés sont lues à l'instant rejoué.
+      const boucle = expressions.find(
+        (ex): ex is Extract<Expression, { regle: "boucle" }> => ex.regle === "boucle",
+      );
+      const v = valeursElement(
+        e.imagesCles,
+        boucle ? tempsBoucle(instant, boucle) : instant,
+      );
+      const centrePropre = () =>
+        tp
+          ? poser(tp, { x: e.x + v.x, y: e.y + v.y }, tp.rotation, tp.echelle, rapport)
+          : { x: e.x + v.x, y: e.y + v.y };
+      if (expressions.length && budgetExpressions-- > 0) {
+        const suite = new Set([...vus, e.id]);
+        // 2. decalage-cles : copie décalée des images clés de la cible,
+        // boucle de la cible comprise, mélangée par force.
+        for (const ex of expressions) {
+          if (ex.regle !== "decalage-cles" || vus.has(ex.cible)) continue;
+          const cible = parId.get(ex.cible);
+          if (!cible) continue;
+          const boucleCible = (cible.expressions ?? []).find(
+            (autre): autre is Extract<Expression, { regle: "boucle" }> =>
+              autre.regle === "boucle",
+          );
+          const instantCible = instant - ex.decalage;
+          const copie = valeursElement(
+            cible.imagesCles,
+            boucleCible ? tempsBoucle(instantCible, boucleCible) : instantCible,
+          );
+          for (const propriete of PROPRIETES)
+            v[propriete] = v[propriete] + (copie[propriete] - v[propriete]) * ex.force;
+        }
+        // 3. suivre : centre sur la cible passée, amorti par moyenne de
+        // trois instants passés, mélangé à sa propre animation par force.
+        for (const ex of expressions) {
+          if (ex.regle !== "suivre" || vus.has(ex.cible)) continue;
+          const cible = parId.get(ex.cible);
+          if (!cible) continue;
+          const instants: [number, number][] =
+            ex.amorti > 0
+              ? [
+                  [instant - ex.retard, 0.5],
+                  [instant - ex.retard - ex.amorti / 2, 0.3],
+                  [instant - ex.retard - ex.amorti, 0.2],
+                ]
+              : [[instant - ex.retard, 1]];
+          let viseX = ex.decalageX;
+          let viseY = ex.decalageY;
+          for (const [instantCible, poids] of instants) {
+            const centreCible = niveauDe(cible, instantCible, suite);
+            viseX += centreCible.x * poids;
+            viseY += centreCible.y * poids;
+          }
+          const propre = centrePropre();
+          const melange = {
+            x: propre.x + (viseX - propre.x) * ex.force,
+            y: propre.y + (viseY - propre.y) * ex.force,
+          };
+          if (tp) {
+            const decalage = deposer(tp, melange, tp.rotation, tp.echelle);
+            v.x = decalage.x - e.x;
+            v.y = decalage.y - e.y;
+          } else {
+            v.x = melange.x - e.x;
+            v.y = melange.y - e.y;
+          }
+        }
+        // 4. regarder : rotation vers la cible, plus court chemin angulaire.
+        for (const ex of expressions) {
+          if (ex.regle !== "regarder" || vus.has(ex.cible)) continue;
+          const cible = parId.get(ex.cible);
+          if (!cible) continue;
+          const centreCible = niveauDe(cible, instant, suite);
+          const propre = centrePropre();
+          const angle =
+            (Math.atan2(centreCible.y - propre.y, rapport * (centreCible.x - propre.x)) *
+              180) /
+              Math.PI +
+            ex.decalageAngle;
+          const actuelle = (tp?.rotation ?? 0) + v.rotation;
+          const ecart = ((((angle - actuelle) % 360) + 540) % 360) - 180;
+          v.rotation += ecart * ex.force;
+        }
+        // 5. osciller : va-et-vient régulier, une règle par propriété.
+        for (const ex of expressions) {
+          if (ex.regle !== "osciller") continue;
+          const valeur = valeurOscillation(instant, ex);
+          if (ex.propriete === "echelle") v.echelle *= 1 + valeur;
+          else if (ex.propriete === "opacite") v.opacite += valeur;
+          else v[ex.propriete] += valeur;
+        }
+        // 6. progression : valeur liée à l'avancement du plan.
+        for (const ex of expressions) {
+          if (ex.regle !== "progression") continue;
+          const p = progressionPlan(instant, ex, options?.dureePlan);
+          const valeur = ex.de + (ex.a - ex.de) * p;
+          if (ex.propriete === "opacite") v.opacite = valeur;
+          else if (ex.propriete === "echelle") v.echelle *= valeur;
+          else v[ex.propriete] += valeur;
+        }
+      }
+      // Bornes de sécurité du résultat, quelles que soient les règles.
+      v.x = Math.min(500, Math.max(-400, v.x));
+      v.y = Math.min(500, Math.max(-400, v.y));
+      v.echelle = Math.min(10, Math.max(0, v.echelle));
+      v.opacite = Math.min(1, Math.max(0, v.opacite));
+      const centre = centrePropre();
+      const tr: NiveauTr = {
+        ...centre,
+        echelle: (tp?.echelle ?? 1) * v.echelle,
+        rotation: (tp?.rotation ?? 0) + v.rotation,
+        opacite: (tp?.opacite ?? 1) * v.opacite,
+        profondeur: (tp?.profondeur ?? 0) + (e.profondeur ?? 0),
+        valeurs: v,
+      };
+      memoNiveau.set(cle, tr);
+      return tr;
+    };
+
+    // Position finale d'un élément du niveau : espace du niveau, puis le
+    // groupe contenant. Le schéma refuse les cycles, les garde-fous de
+    // niveauDe évitent de boucler quand même.
+    const transformeDe = (e: ElementLibre): Transforme => {
       const deja = memo.get(e.id);
       if (deja) return deja;
-      const v = valeursElement(e.imagesCles, t);
+      const niveauTr = niveauDe(e, t, new Set());
       let tr: Transforme;
-      const parent = e.parent && !vus.has(e.parent) ? parId.get(e.parent) : undefined;
-      if (parent) {
-        const tp = transformeDe(parent, new Set([...vus, e.id]));
-        const centre = poser(tp, { x: e.x + v.x, y: e.y + v.y }, tp.rotation, tp.echelle, rapport);
+      if (ancetre) {
+        const centre = poser(ancetre, niveauTr, ancetre.rotation, ancetre.echelle, rapport);
         tr = {
           ...centre,
-          echelle: tp.echelle * v.echelle,
-          rotation: tp.rotation + v.rotation,
-          opacite: tp.opacite * v.opacite,
-          profondeur: tp.profondeur + (e.profondeur ?? 0),
+          echelle: ancetre.echelle * niveauTr.echelle,
+          rotation: ancetre.rotation + niveauTr.rotation,
+          opacite: ancetre.opacite * niveauTr.opacite,
+          profondeur: ancetre.profondeur + niveauTr.profondeur,
           // Étape 23 : seuls les masques des groupes contenants découpent
           // l'enfant, jamais celui du parent suivi.
-          masques: ancetre?.masques ?? [],
-          etalonnageHerite: ancetre?.etalonnageHerite,
-          flouHerite: ancetre?.flouHerite,
-        };
-      } else if (ancetre) {
-        const centre = poser(ancetre, { x: e.x + v.x, y: e.y + v.y }, ancetre.rotation, ancetre.echelle, rapport);
-        tr = {
-          ...centre,
-          echelle: ancetre.echelle * v.echelle,
-          rotation: ancetre.rotation + v.rotation,
-          opacite: ancetre.opacite * v.opacite,
-          profondeur: ancetre.profondeur + (e.profondeur ?? 0),
           masques: ancetre.masques,
           etalonnageHerite: ancetre.etalonnageHerite,
           flouHerite: ancetre.flouHerite,
         };
       } else {
-        tr = { x: e.x + v.x, y: e.y + v.y, echelle: v.echelle, rotation: v.rotation, opacite: v.opacite, profondeur: e.profondeur ?? 0, masques: [] };
+        tr = {
+          x: niveauTr.x,
+          y: niveauTr.y,
+          echelle: niveauTr.echelle,
+          rotation: niveauTr.rotation,
+          opacite: niveauTr.opacite,
+          profondeur: niveauTr.profondeur,
+          masques: [],
+        };
       }
       memo.set(e.id, tr);
       return tr;
     };
 
     for (const e of niveau) {
-      const tr = transformeDe(e, new Set());
+      const tr = transformeDe(e);
       const monChemin = [...chemin, e.ordre];
       if (e.type === "groupe") {
         // Le groupe ne se dessine pas : ses enfants se dessinent à sa place,
@@ -853,12 +1082,14 @@ export const aplatirElements = (elements: ElementLibre[], t: number, rapport = 9
         );
         continue;
       }
-      const v = valeursElement(e.imagesCles, t);
+      // Étape 25 : valeurs avec expressions, pour que l'arrivée d'une
+      // flèche et les points d'un tracé suivent le même mouvement.
+      const v = niveauDe(e, t, new Set()).valeurs;
       // Arrivée et points : décalages depuis le centre du parent ou du
       // groupe quand il y en a un, positions du cadre sinon. La rotation et
       // l'échelle finales tournent autour du départ de l'élément.
       const parent = e.parent ? parId.get(e.parent) : undefined;
-      const base = parent ? transformeDe(parent, new Set()) : ancetre;
+      const base = parent ? transformeDe(parent) : ancetre;
       const pointFinal = (px: number, py: number) => {
         if (!base) {
           const rel = { x: px + v.x - tr.x, y: py + v.y - tr.y };
@@ -1006,9 +1237,14 @@ export const sceneAplatie = (
   camera: CameraScene | undefined,
   t: number,
   rapport = 9 / 16,
-  options?: { flouMouvement?: FlouMouvement },
+  options?: { flouMouvement?: FlouMouvement; dureePlan?: number },
 ): ElementAplati[] => {
-  const plats = appliquerCamera(aplatirElements(elements, t, rapport), camera, t, rapport);
+  const plats = appliquerCamera(
+    aplatirElements(elements, t, rapport, { dureePlan: options?.dureePlan }),
+    camera,
+    t,
+    rapport,
+  );
   // Étape 24 : flou de mouvement. Le réglage de scène vaut pour les
   // éléments sans réglage propre ni de groupe. Sans aucun flou, rien ne
   // change et aucun calcul en plus. Avec un flou, la vitesse est mesurée
@@ -1020,11 +1256,11 @@ export const sceneAplatie = (
     return plats.map((plat, i) => (configs[i] ? { ...plat, flouConfig: configs[i] } : plat));
   const pas = 1 / 60;
   const avant = new Map(
-    appliquerCamera(aplatirElements(elements, t - pas, rapport), camera, t - pas, rapport)
+    appliquerCamera(aplatirElements(elements, t - pas, rapport, { dureePlan: options?.dureePlan }), camera, t - pas, rapport)
       .map((plat) => [plat.element.id, plat]),
   );
   const apres = new Map(
-    appliquerCamera(aplatirElements(elements, t + pas, rapport), camera, t + pas, rapport)
+    appliquerCamera(aplatirElements(elements, t + pas, rapport, { dureePlan: options?.dureePlan }), camera, t + pas, rapport)
       .map((plat) => [plat.element.id, plat]),
   );
   return plats.map((plat, i) => {

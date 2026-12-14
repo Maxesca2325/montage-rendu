@@ -401,6 +401,116 @@ export const schemaFlouMouvement = z.object({
 });
 export type FlouMouvement = z.infer<typeof schemaFlouMouvement>;
 
+// Étape 25 : expressions simples, liste fermée de règles sûres que l'IA
+// écrit dans le champ expressions d'un élément. Aucun code libre : chaque
+// règle est un objet connu, validé champ par champ, calculé par une
+// formule directe et déterministe dans src/sceneLibreLogique.ts, donc même
+// image dans l'aperçu du téléphone, dans render_frame et dans l'export.
+// Les règles modifient les valeurs de l'élément (position, échelle,
+// rotation, opacité) après ses images clés, dans cet ordre fixe :
+// boucle, decalage-cles, suivre, regarder, osciller, progression.
+// compteur-progression règle la valeur affichée d'un compteur.
+//
+// - suivre : le centre de l'élément suit le centre de la cible, du même
+//   niveau, avec retard en secondes. amorti adoucit en moyennant la cible
+//   sur une fenêtre passée. force mélange avec sa propre animation.
+//   decalageX et decalageY posent l'élément à côté de la cible, en %.
+// - regarder : la rotation vise la cible du même niveau. L'axe vers la
+//   droite de l'élément pointe vers la cible, decalageAngle corrige si le
+//   dessin pointe ailleurs (90 si le dessin pointe vers le haut).
+// - osciller : va-et-vient régulier sur x, y, rotation, echelle ou
+//   opacite. amplitude en % pour x et y, en degrés pour rotation, en part
+//   pour echelle et opacite. periode en secondes, phase de 0 à 1.
+// - boucle : rejoue les images clés de l'élément en boucle, ou en
+//   aller-retour, toutes les periode secondes à partir de debut.
+// - progression : lie opacite, echelle, rotation, x ou y à l'avancement
+//   du plan, de la valeur de vers la valeur a. Sans duree, l'avancement
+//   va de debut à la fin du plan. opacite remplace l'opacité, echelle
+//   multiplie l'échelle, rotation, x et y s'ajoutent.
+// - compteur-progression : la valeur du compteur suit l'avancement du
+//   plan au lieu de son debut et de sa duree propres. de et a absents :
+//   ceux du compteur.
+// - decalage-cles : copie les images clés de la cible du même niveau,
+//   décalées de decalage secondes (positif : en retard), mélangées à sa
+//   propre animation par force. Parfait pour une vague d'éléments.
+//
+// Contrôles dans erreursSceneLibre : cible existante au même niveau,
+// jamais soi-même, aucun cycle entre parentage et expressions, chaîne de
+// dépendances de 6 maillons au plus, bornes selon la propriété, une seule
+// règle suivre, regarder, boucle, decalage-cles et compteur-progression
+// par élément, 8 expressions par élément et 120 dans la scène au plus.
+export const REGLES_EXPRESSION = [
+  "suivre",
+  "regarder",
+  "osciller",
+  "boucle",
+  "progression",
+  "compteur-progression",
+  "decalage-cles",
+] as const;
+export type RegleExpression = (typeof REGLES_EXPRESSION)[number];
+
+const cibleExpression = z.string().min(1).max(60);
+const forceExpression = z.number().min(0).max(1).default(1);
+
+export const schemaExpression = z.discriminatedUnion("regle", [
+  z.strictObject({
+    regle: z.literal("suivre"),
+    cible: cibleExpression,
+    retard: z.number().min(0).max(5).default(0.3),
+    amorti: z.number().min(0).max(2).default(0),
+    force: forceExpression,
+    decalageX: z.number().min(-100).max(100).default(0),
+    decalageY: z.number().min(-100).max(100).default(0),
+  }),
+  z.strictObject({
+    regle: z.literal("regarder"),
+    cible: cibleExpression,
+    decalageAngle: z.number().min(-360).max(360).default(0),
+    force: forceExpression,
+  }),
+  z.strictObject({
+    regle: z.literal("osciller"),
+    propriete: z.enum(["x", "y", "rotation", "echelle", "opacite"]).default("y"),
+    amplitude: z.number().min(0).max(180).default(3),
+    periode: z.number().min(0.1).max(30).default(2),
+    phase: z.number().min(0).max(1).default(0),
+    debut: moment.default(0),
+    forme: z.enum(["sinus", "triangle"]).default("sinus"),
+  }),
+  z.strictObject({
+    regle: z.literal("boucle"),
+    periode: z.number().min(0.1).max(60).default(2),
+    mode: z.enum(["boucle", "aller-retour"]).default("boucle"),
+    debut: moment.default(0),
+  }),
+  z.strictObject({
+    regle: z.literal("progression"),
+    propriete: z.enum(["opacite", "echelle", "rotation", "x", "y"]).default("opacite"),
+    de: z.number().min(-360).max(360).default(0),
+    a: z.number().min(-360).max(360).default(1),
+    debut: moment.default(0),
+    // Absente : jusqu'à la fin du plan.
+    duree: duree.optional(),
+    courbe: z.enum(COURBES_NOMS).default("lineaire"),
+  }),
+  z.strictObject({
+    regle: z.literal("compteur-progression"),
+    de: z.number().optional(),
+    a: z.number().optional(),
+    debut: moment.default(0),
+    duree: duree.optional(),
+    courbe: z.enum(COURBES_NOMS).default("lineaire"),
+  }),
+  z.strictObject({
+    regle: z.literal("decalage-cles"),
+    cible: cibleExpression,
+    decalage: z.number().min(-10).max(10).default(0.3),
+    force: forceExpression,
+  }),
+]);
+export type Expression = z.infer<typeof schemaExpression>;
+
 export const schemaElementLibre = z.object({
   id: z.string().min(1).max(60),
   type: z.enum(TYPES_ELEMENT_LIBRE),
@@ -472,6 +582,9 @@ export const schemaElementLibre = z.object({
   // Étape 24 : flou de mouvement de cet élément, ou transmis aux enfants
   // d'un groupe. Absent : celui de la scène, sinon pas de flou.
   flouMouvement: schemaFlouMouvement.optional(),
+  // Étape 25 : expressions simples, liste fermée de règles sûres.
+  // Absentes ou vides : l'élément bouge comme avant, schéma compatible.
+  expressions: z.array(schemaExpression).max(8).default([]),
   imagesCles: z.array(schemaImageCle).max(50).default([]),
   // Étape 20 : parentage. Id d'un autre élément du même niveau : cet élément
   // le suit. Son x et son y deviennent alors un décalage en % depuis le
@@ -503,8 +616,47 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   let totalParticules = 0;
   // Étape 24 : plafond technique d'éléments avec flou de mouvement.
   let totalFlous = 0;
+  // Étape 25 : plafond technique d'expressions dans toute la scène.
+  let totalExpressions = 0;
   const visiter = (niveau: ElementLibre[], profondeur: number) => {
     const parId = new Map(niveau.map((e) => [e.id, e]));
+    // Étape 25 : dépendances du niveau, parentage et cibles d'expressions
+    // ensemble. Un cycle rendrait le calcul impossible, une chaîne trop
+    // longue le rendrait lent sur téléphone : les deux sont refusés.
+    const dependances = (e: ElementLibre): string[] => [
+      ...(e.parent && parId.has(e.parent) ? [e.parent] : []),
+      ...e.expressions.flatMap((ex) =>
+        "cible" in ex && parId.has(ex.cible) ? [ex.cible] : [],
+      ),
+    ];
+    const profondeurChaine = (id: string, vus: Set<string>): number => {
+      const e = parId.get(id);
+      if (!e || vus.has(id)) return 0;
+      const suite = new Set([...vus, id]);
+      return 1 + Math.max(0, ...dependances(e).map((d) => profondeurChaine(d, suite)));
+    };
+    for (const e of niveau) {
+      const vus = new Set<string>();
+      const pile = [...dependances(e)];
+      let cycle = false;
+      while (pile.length) {
+        const id = pile.pop()!;
+        if (id === e.id) {
+          cycle = true;
+          break;
+        }
+        if (vus.has(id)) continue;
+        vus.add(id);
+        const autre = parId.get(id);
+        if (autre) pile.push(...dependances(autre));
+      }
+      if (cycle)
+        erreurs.push(
+          `${e.id} : cycle entre parentage et expressions, un élément ne peut pas dépendre d'un élément qui dépend de lui`,
+        );
+      else if (profondeurChaine(e.id, new Set()) > 6)
+        erreurs.push(`${e.id} : chaîne de dépendances trop longue, 6 maillons au plus`);
+    }
     for (const e of niveau) {
       total++;
       if (ids.has(e.id)) erreurs.push(`id en double : ${e.id}`);
@@ -535,6 +687,58 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
       )
         erreurs.push(`${e.id} : grain et vignettage seulement dans l'étalonnage de la scène, pas sur un élément`);
       if (e.flouMouvement && e.type !== "groupe") totalFlous++;
+      // Étape 25 : expressions, cibles, doublons et bornes par propriété.
+      totalExpressions += e.expressions.length;
+      const reglesVues = new Set<string>();
+      for (const ex of e.expressions) {
+        const cle =
+          ex.regle === "osciller" || ex.regle === "progression"
+            ? `${ex.regle}:${ex.propriete}`
+            : ex.regle;
+        if (reglesVues.has(cle))
+          erreurs.push(
+            ex.regle === "osciller" || ex.regle === "progression"
+              ? `${e.id} : deux expressions ${ex.regle} sur ${ex.propriete}, une seule par propriété`
+              : `${e.id} : deux expressions ${ex.regle}, une seule par élément`,
+          );
+        reglesVues.add(cle);
+        if ("cible" in ex) {
+          if (ex.cible === e.id)
+            erreurs.push(`${e.id} : expression ${ex.regle} sur soi-même refusée`);
+          else if (!parId.has(ex.cible))
+            erreurs.push(`${e.id} : cible introuvable au même niveau pour ${ex.regle} : ${ex.cible}`);
+          else if (ex.regle === "decalage-cles" && parId.get(ex.cible)!.imagesCles.length === 0)
+            erreurs.push(`${e.id} : decalage-cles vise ${ex.cible}, qui n'a aucune image clé à copier`);
+        }
+        if (ex.regle === "boucle" && e.imagesCles.length === 0)
+          erreurs.push(`${e.id} : boucle sans image clé à rejouer`);
+        if (ex.regle === "compteur-progression" && (e.type !== "compteur" || !e.compteur))
+          erreurs.push(`${e.id} : compteur-progression seulement sur un élément compteur avec son réglage compteur`);
+        if (ex.regle === "osciller") {
+          const max =
+            ex.propriete === "x" || ex.propriete === "y"
+              ? 50
+              : ex.propriete === "rotation"
+                ? 180
+                : 1;
+          if (ex.amplitude > max)
+            erreurs.push(`${e.id} : amplitude osciller sur ${ex.propriete} trop grande, ${max} au plus`);
+        }
+        if (ex.regle === "progression") {
+          const bornes: Record<string, [number, number]> = {
+            opacite: [0, 1],
+            echelle: [0, 4],
+            rotation: [-360, 360],
+            x: [-100, 100],
+            y: [-100, 100],
+          };
+          const [bas, haut] = bornes[ex.propriete];
+          if (ex.de < bas || ex.de > haut || ex.a < bas || ex.a > haut)
+            erreurs.push(
+              `${e.id} : progression sur ${ex.propriete}, de et a entre ${bas} et ${haut}`,
+            );
+        }
+      }
       if (profondeur > 5) erreurs.push(`${e.id} : groupes imbriqués trop profondément (5 niveaux au plus)`);
       if (e.parent) {
         if (e.parent === e.id) erreurs.push(`${e.id} : un élément ne peut pas être son propre parent`);
@@ -560,6 +764,8 @@ const erreursSceneLibre = (elements: ElementLibre[]): string[] => {
   if (total > 300) erreurs.push(`scène trop grande : ${total} éléments, 300 au plus`);
   if (totalFlous > 60)
     erreurs.push(`trop d'éléments avec flou de mouvement : ${totalFlous} dans la scène, 60 au plus (plafond technique pour le téléphone)`);
+  if (totalExpressions > 120)
+    erreurs.push(`trop d'expressions : ${totalExpressions} dans la scène, 120 au plus (plafond technique pour le téléphone)`);
   if (totalParticules > 600)
     erreurs.push(`trop de particules : ${totalParticules} dans la scène, 600 au plus (plafond technique pour le téléphone)`);
   return erreurs;

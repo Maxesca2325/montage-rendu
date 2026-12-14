@@ -1,7 +1,7 @@
 // Test de l'étape 15 : courbes, valeurs d'élément, ordre, schéma scène libre.
 // Lancer : node scripts/test-scene-libre.mjs
-import { COURBES_LIBRES, DEFORMATION_NEUTRE, ETALONNAGE_NEUTRE, FLOU_NUL, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, calculerFlou, clipRevelation, compterElements, couleurAvecOpacite, courbureUnite, deformationActive, elementsTries, etalonnageCouleurActif, facteurProfondeur, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCadreDe, masqueCssUrl, matriceDeformation, matriceEtalonnage, opaciteVignettage, particulesA, penteEtalonnage, pointsMasqueA, polygoneCadre, progression, reechantillonnerPolygone, reglagesParticules, sceneAplatie, texteCompteur, transformElementCSS, unitesVisibles, valeursCamera, valeursDeformation, valeursElement, valeursEtalonnage, valeursFlouMouvement, vignettageCss } from "../src/sceneLibreLogique.ts";
-import { NOMBRE_PARTICULES_DEFAUT, verifierProjet } from "../src/projet.ts";
+import { COURBES_LIBRES, DEFORMATION_NEUTRE, ETALONNAGE_NEUTRE, FLOU_NUL, REGLAGES_PARTICULES_DEFAUT, appliquerCamera, aplatirElements, arriveeTrait, calculerFlou, clipRevelation, compterElements, couleurAvecOpacite, courbureUnite, deformationActive, elementsTries, etalonnageCouleurActif, facteurProfondeur, filtreEtalonnageSvg, filtreFlouSvg, filtreLumiere, grainA, longueurTrace, masqueCadreDe, masqueCssUrl, matriceDeformation, matriceEtalonnage, opaciteVignettage, particulesA, penteEtalonnage, pointsMasqueA, polygoneCadre, progression, progressionPlan, reechantillonnerPolygone, reglagesParticules, sceneAplatie, tempsBoucle, texteCompteur, transformElementCSS, unitesVisibles, valeurOscillation, valeursCamera, valeursDeformation, valeursElement, valeursEtalonnage, valeursFlouMouvement, vignettageCss } from "../src/sceneLibreLogique.ts";
+import { NOMBRE_PARTICULES_DEFAUT, REGLES_EXPRESSION, verifierProjet } from "../src/projet.ts";
 import { readFileSync } from "node:fs";
 
 let echecs = 0;
@@ -851,6 +851,237 @@ if (ok24.ok) {
   verifier("le badge reçoit l'étalonnage de son groupe",
     plats24b.find((e) => e.element.id === "badge-fond").etalonnage.saturation === 1.5);
 }
+
+// Étape 25 : expressions simples, liste fermée de règles sûres.
+verifier("sept règles fermées", REGLES_EXPRESSION.join(",") ===
+  "suivre,regarder,osciller,boucle,progression,compteur-progression,decalage-cles");
+const regleBoucle = { regle: "boucle", periode: 1, mode: "boucle", debut: 0 };
+verifier("boucle : instant ramené dans la période",
+  tempsBoucle(2.5, regleBoucle) === 0.5 && tempsBoucle(0, regleBoucle) === 0);
+verifier("aller-retour : instant replié",
+  tempsBoucle(1.25, { ...regleBoucle, mode: "aller-retour" }) === 0.75
+  && tempsBoucle(2.25, { ...regleBoucle, mode: "aller-retour" }) === 0.25);
+const regleOsc = { regle: "osciller", propriete: "y", amplitude: 4, periode: 2, phase: 0, debut: 0, forme: "sinus" };
+verifier("oscillation sinus : 0, sommet, retour",
+  valeurOscillation(0, regleOsc) === 0 && proche(valeurOscillation(0.5, regleOsc), 4)
+  && proche(valeurOscillation(1, regleOsc), 0, 1e-9));
+verifier("oscillation triangle et début",
+  valeurOscillation(0.25, { ...regleOsc, forme: "triangle" }) === 2
+  && valeurOscillation(0.5, { ...regleOsc, debut: 1 }) === 0);
+verifier("progression liée à la durée du plan",
+  progressionPlan(2, { debut: 0, courbe: "lineaire" }, 4) === 0.5
+  && progressionPlan(9, { debut: 0, courbe: "lineaire" }, 4) === 1
+  && progressionPlan(1, { debut: 0, duree: 4, courbe: "lineaire" }, 99) === 0.25);
+
+const cleLineaire = (t, x = 0, y = 0) =>
+  ({ t, x, y, echelle: 1, rotation: 0, opacite: 1, courbe: "lineaire" });
+const exprSuivre = (extra = {}) => ({
+  regle: "suivre", cible: "cible", retard: 0.5, amorti: 0, force: 1,
+  decalageX: 0, decalageY: 0, ...extra,
+});
+const sceneSuivre = (suiveurExtra = {}, exprExtra = {}) => [
+  base("cible", { x: 10, y: 50, imagesCles: [cleLineaire(0), cleLineaire(2, 40)] }),
+  base("suiveur", { x: 10, y: 80, expressions: [exprSuivre(exprExtra)], ...suiveurExtra }),
+];
+verifier("suivre avec retard : position passée de la cible",
+  plat(sceneSuivre(), "suiveur", 1.5).x === 30 && plat(sceneSuivre(), "suiveur", 1.5).y === 50);
+verifier("suivre amorti : encore plus en arrière, sans dépasser",
+  plat(sceneSuivre({}, { amorti: 1 }), "suiveur", 1.5).x < 30
+  && plat(sceneSuivre({}, { amorti: 1 }), "suiveur", 1.5).x > 10);
+verifier("suivre force moitié et décalage",
+  plat(sceneSuivre({}, { force: 0.5, decalageY: 10 }), "suiveur", 1.5).x === 20
+  && plat(sceneSuivre({}, { force: 0.5, decalageY: 10 }), "suiveur", 1.5).y === 70);
+const groupeSuivre = [base("g", { type: "groupe", x: 50, y: 50,
+  imagesCles: [{ t: 0, x: 0, y: 0, echelle: 1, rotation: 90, opacite: 1, courbe: "lineaire" }],
+  enfants: [
+    base("cible", { x: 10, y: 0 }),
+    base("suiveur", { x: -20, y: 5, expressions: [exprSuivre({ retard: 0 })] }),
+  ] })];
+verifier("suivre dans un groupe tourné : même point final que la cible",
+  proche(plat(groupeSuivre, "suiveur", 0).x, plat(groupeSuivre, "cible", 0).x)
+  && proche(plat(groupeSuivre, "suiveur", 0).y, plat(groupeSuivre, "cible", 0).y));
+const parentSuivre = [
+  base("parent", { x: 50, y: 50 }),
+  base("cible", { x: 70, y: 30 }),
+  base("suiveur", { x: 0, y: 0, parent: "parent", expressions: [exprSuivre({ retard: 0 })] }),
+];
+verifier("suivre avec un parent différent de la cible",
+  plat(parentSuivre, "suiveur", 0).x === 70 && plat(parentSuivre, "suiveur", 0).y === 30);
+
+const exprRegarder = (extra = {}) => ({ regle: "regarder", cible: "cible", decalageAngle: 0, force: 1, ...extra });
+const sceneRegarder = (cibleExtra, exprExtra = {}) => [
+  base("cible", cibleExtra),
+  base("oeil", { x: 20, y: 50, expressions: [exprRegarder(exprExtra)] }),
+];
+verifier("regarder à droite, en haut, décalage et force",
+  plat(sceneRegarder({ x: 80, y: 50 }), "oeil", 0).rotation === 0
+  && plat(sceneRegarder({ x: 20, y: 10 }), "oeil", 0).rotation === -90
+  && plat(sceneRegarder({ x: 20, y: 10 }, { decalageAngle: 90 }), "oeil", 0).rotation === 0
+  && plat(sceneRegarder({ x: 20, y: 10 }, { force: 0.5 }), "oeil", 0).rotation === -45);
+
+const sceneOsciller = [base("a", { y: 50, expressions: [regleOsc] })];
+verifier("osciller y déplace l'élément",
+  plat(sceneOsciller, "a", 0.5).y === 54 && plat(sceneOsciller, "a", 0).y === 50);
+verifier("osciller échelle pulse et opacité reste bornée",
+  proche(plat([base("a", { expressions: [{ ...regleOsc, propriete: "echelle", amplitude: 0.2 }] })], "a", 0.5).echelle, 1.2)
+  && plat([base("a", { expressions: [{ ...regleOsc, propriete: "opacite", amplitude: 1 }] })], "a", 0.5).opacite === 1);
+
+const sceneBoucle = [base("a", { y: 50, imagesCles: [cleLineaire(0), cleLineaire(1, 0, 10)],
+  expressions: [regleBoucle] })];
+verifier("boucle rejoue les images clés",
+  plat(sceneBoucle, "a", 2.5).y === 55 && plat(sceneBoucle, "a", 3).y === 50);
+verifier("aller-retour rejoue en sens inverse",
+  plat([base("a", { y: 50, imagesCles: [cleLineaire(0), cleLineaire(1, 0, 10)],
+    expressions: [{ ...regleBoucle, mode: "aller-retour" }] })], "a", 1.25).y === 57.5);
+
+const exprProgression = (extra = {}) => ({
+  regle: "progression", propriete: "opacite", de: 0, a: 1, debut: 0, courbe: "lineaire", ...extra,
+});
+const platProgression = (expr, t = 2) =>
+  aplatirElements([base("a", { x: 50, expressions: [expr] })], t, 1, { dureePlan: 4 })[0];
+verifier("progression opacité, échelle et x selon l'avancement du plan",
+  platProgression(exprProgression()).opacite === 0.5
+  && platProgression(exprProgression({ propriete: "echelle", de: 0.5, a: 1.5 })).echelle === 1
+  && platProgression(exprProgression({ propriete: "x", de: -20, a: 20 })).x === 50
+  && platProgression(exprProgression(), 4).opacite === 1);
+
+verifier("compteur lié à la progression du plan",
+  texteCompteur(comp, 2.5, {
+    expressions: [{ regle: "compteur-progression", debut: 0, courbe: "lineaire" }],
+    dureePlan: 5,
+  }) === "50 %"
+  && texteCompteur(comp, 5, {
+    expressions: [{ regle: "compteur-progression", de: 10, a: 20, debut: 0, courbe: "lineaire" }],
+    dureePlan: 5,
+  }) === "20 %");
+
+const sceneDecalage = [
+  base("meneur", { x: 20, y: 50, imagesCles: [cleLineaire(0), cleLineaire(1, 0, -10), cleLineaire(2)] }),
+  base("copie", { x: 60, y: 50, expressions: [
+    { regle: "decalage-cles", cible: "meneur", decalage: 0.5, force: 1 }] }),
+];
+verifier("decalage-cles copie les clés de la cible en retard",
+  plat(sceneDecalage, "copie", 1.5).y === 40 && plat(sceneDecalage, "copie", 1).y === 45);
+verifier("suivre puis osciller : les règles se cumulent dans l'ordre",
+  plat(sceneSuivre({ expressions: [exprSuivre(), regleOsc] }), "suiveur", 1.5).y === 46);
+
+// Schéma : expressions valides, refus clairs, ancien projet compatible.
+const projetScene25 = (elements) => ({
+  version: 1, titre: "Test", format: "9:16",
+  plans: [{ id: "p1", duree: 4, contenu: { type: "scene-libre", fond: "sombre", elements } }],
+  calques: [],
+});
+verifier("expressions valides, défauts remplis", (() => {
+  const r = verifierProjet(projetScene25([
+    { id: "a", type: "cercle", x: 20 },
+    { id: "b", type: "cercle", expressions: [{ regle: "suivre", cible: "a" }, { regle: "osciller" }] },
+  ]));
+  const ex = r.ok && r.projet.plans[0].contenu.elements[1].expressions;
+  return r.ok && ex[0].retard === 0.3 && ex[0].force === 1 && ex[1].propriete === "y";
+})());
+verifier("ancien projet sans expressions valide, liste vide par défaut", (() => {
+  const r = verifierProjet(projetScene25([{ id: "a", type: "cercle" }]));
+  return r.ok && r.projet.plans[0].contenu.elements[0].expressions.length === 0;
+})());
+verifier("règle inconnue refusée, aucun code libre", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle", expressions: [{ regle: "code", texte: "x + 1" }] },
+])).ok);
+verifier("champ inconnu dans une règle refusé", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle" },
+  { id: "b", type: "cercle", expressions: [{ regle: "suivre", cible: "a", vitesse: 3 }] },
+])).ok);
+verifier("cible introuvable refusée", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle", expressions: [{ regle: "suivre", cible: "fantome" }] },
+])).ok);
+verifier("cible dans un autre niveau refusée", !verifierProjet(projetScene25([
+  { id: "g", type: "groupe", enfants: [{ id: "dedans", type: "cercle" }] },
+  { id: "a", type: "cercle", expressions: [{ regle: "regarder", cible: "dedans" }] },
+])).ok);
+verifier("expression sur soi-même refusée", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle", expressions: [{ regle: "suivre", cible: "a" }] },
+])).ok);
+verifier("cycle suivre refusé", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle", expressions: [{ regle: "suivre", cible: "b" }] },
+  { id: "b", type: "cercle", expressions: [{ regle: "suivre", cible: "a" }] },
+])).ok);
+verifier("cycle parentage et expression refusé", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle", parent: "b" },
+  { id: "b", type: "cercle", expressions: [{ regle: "regarder", cible: "a" }] },
+])).ok);
+verifier("chaîne de dépendances trop longue refusée", !verifierProjet(projetScene25(
+  Array.from({ length: 8 }, (_, i) => ({
+    id: `e${i}`, type: "cercle",
+    ...(i ? { expressions: [{ regle: "suivre", cible: `e${i - 1}` }] } : {}),
+  })),
+)).ok);
+verifier("doublons de règles refusés",
+  !verifierProjet(projetScene25([
+    { id: "a", type: "cercle" },
+    { id: "b", type: "cercle", expressions: [
+      { regle: "suivre", cible: "a" }, { regle: "suivre", cible: "a" }] },
+  ])).ok
+  && !verifierProjet(projetScene25([
+    { id: "a", type: "cercle", expressions: [
+      { regle: "osciller", propriete: "y" }, { regle: "osciller", propriete: "y" }] },
+  ])).ok);
+verifier("bornes par propriété refusées hors limites",
+  !verifierProjet(projetScene25([
+    { id: "a", type: "cercle", expressions: [{ regle: "osciller", propriete: "echelle", amplitude: 3 }] },
+  ])).ok
+  && !verifierProjet(projetScene25([
+    { id: "a", type: "cercle", expressions: [{ regle: "progression", propriete: "opacite", de: 0, a: 2 }] },
+  ])).ok
+  && !verifierProjet(projetScene25([
+    { id: "a", type: "cercle" },
+    { id: "b", type: "cercle", expressions: [{ regle: "suivre", cible: "a", retard: 99 }] },
+  ])).ok);
+verifier("boucle sans image clé refusée", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle", expressions: [{ regle: "boucle" }] },
+])).ok);
+verifier("decalage-cles vers une cible sans clé refusé", !verifierProjet(projetScene25([
+  { id: "a", type: "cercle" },
+  { id: "b", type: "cercle", expressions: [{ regle: "decalage-cles", cible: "a" }] },
+])).ok);
+verifier("compteur-progression hors compteur refusé", !verifierProjet(projetScene25([
+  { id: "a", type: "rectangle", expressions: [{ regle: "compteur-progression" }] },
+])).ok);
+
+// Exemple de l'étape 25 : les sept règles combinées, déterministe.
+const exemple25 = JSON.parse(readFileSync(new URL("../projets/exemple-expressions.json", import.meta.url), "utf8"));
+const ok25 = verifierProjet(exemple25);
+verifier("exemple expressions valide", ok25.ok, ok25.ok ? "" : ok25.erreurs.join(" ; "));
+if (ok25.ok) {
+  const plan25 = ok25.projet.plans[0];
+  const c25 = plan25.contenu;
+  const reglesExemple = new Set(c25.elements.flatMap((e) => e.expressions.map((ex) => ex.regle)));
+  verifier("exemple : les sept règles sont présentes",
+    REGLES_EXPRESSION.every((regle) => reglesExemple.has(regle)));
+  const platsA = (t) => sceneAplatie(c25.elements, c25.camera, t, 9 / 16, { dureePlan: plan25.duree });
+  const soleil25 = platsA(2.5).find((e) => e.element.id === "soleil");
+  const halo25 = platsA(2.5).find((e) => e.element.id === "halo");
+  verifier("le halo suit le soleil avec retard, derrière lui",
+    halo25.x < soleil25.x && halo25.x > 15);
+  const flecheDebut = platsA(0.2).find((e) => e.element.id === "fleche-soleil");
+  const flecheFin = platsA(4.8).find((e) => e.element.id === "fleche-soleil");
+  verifier("la flèche regarde le soleil qui traverse, opacité en progression",
+    flecheFin.rotation > flecheDebut.rotation && flecheFin.opacite > flecheDebut.opacite);
+  verifier("le titre grandit avec la progression du plan",
+    platsA(5).find((e) => e.element.id === "titre").echelle
+      > platsA(0).find((e) => e.element.id === "titre").echelle);
+  const meneur25 = platsA(0.8).find((e) => e.element.id === "meneur");
+  const vague25 = platsA(1).find((e) => e.element.id === "vague-1");
+  verifier("la vague copie le meneur en boucle, avec décalage",
+    proche(vague25.y, meneur25.y, 1e-6));
+  const compteur25 = c25.elements.find((e) => e.id === "compteur-plan");
+  verifier("le compteur suit la progression du plan, moitié à mi-plan",
+    texteCompteur(compteur25.compteur, 2.5,
+      { expressions: compteur25.expressions, dureePlan: plan25.duree }) === "50 %");
+  const image1 = JSON.stringify(platsA(1.37));
+  platsA(4.9);
+  verifier("déterministe : même instant, même image, même après un saut",
+    JSON.stringify(platsA(1.37)) === image1);
+}
+
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout passe");
 process.exit(echecs ? 1 : 0);
