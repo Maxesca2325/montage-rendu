@@ -13,3 +13,5 @@
 .liste-clips { display: grid; gap: 10px; margin-top: 14px; }
 .clip-candidat { background: var(--fond); border: 1px solid var(--ligne); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
 .clip-candidat .coche { align-items: flex-start; }
+.choix-couleur { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; margin: 8px 0; }
+.choix-couleur input[type="color"] { width: 56px; height: 36px; padding: 2px; border: 1px solid var(--ligne); border-radius: 10px; background: var(--surface); }

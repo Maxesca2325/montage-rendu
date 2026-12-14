@@ -1,5 +1,29 @@
 // Étape 5 dans l'éditeur : transition d'entrée, mouvement (images clés), couleur et vitesse d'un plan.
-import { FONDS_RECADRAGE, TRANSITIONS, type FondRecadrage, type ImageCle, type NomTransition, type Plan } from "../../src/projet";
+// Étape 12 : LUT, masque et fond vert, réglés ici et rendus dans src/Montage.tsx.
+import {
+  FONDS_RECADRAGE,
+  FORMES_MASQUE,
+  LUTS,
+  TRANSITIONS,
+  type FondRecadrage,
+  type FondVert,
+  type FormeMasque,
+  type ImageCle,
+  type Masque,
+  type NomLut,
+  type NomTransition,
+  type Plan,
+} from "../../src/projet";
+import { LUT_CATALOGUE } from "../../src/effetsAvances";
+
+const NOMS_FORMES: Record<FormeMasque, string> = {
+  rectangle: "Rectangle",
+  cercle: "Cercle",
+  bande: "Bande",
+};
+
+const MASQUE_DEFAUT: Masque = { forme: "cercle", x: 50, y: 50, largeur: 70, hauteur: 70, douceur: 10, inverser: false };
+const FOND_VERT_DEFAUT: FondVert = { couleur: "#00b140", tolerance: 0.25, douceur: 0.15 };
 
 const NOMS_FONDS: Record<FondRecadrage, string> = {
   plein: "Plein cadre recadré",
@@ -58,6 +82,12 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
       const cible = quelle === 0 ? p.imagesCles[0] : p.imagesCles[p.imagesCles.length - 1];
       (cible as Record<string, unknown>)[k] = v;
     });
+  const masque = plan.masque ?? MASQUE_DEFAUT;
+  const changerMasque = (patch: Partial<Masque>) =>
+    modifier((p) => void (p.masque = { ...MASQUE_DEFAUT, ...p.masque, ...patch }));
+  const fondVert = plan.fondVert ?? FOND_VERT_DEFAUT;
+  const changerFondVert = (patch: Partial<FondVert>) =>
+    modifier((p) => void (p.fondVert = { ...FOND_VERT_DEFAUT, ...p.fondVert, ...patch }));
   const recadrage = plan.recadrage ?? { fond: "plein" as FondRecadrage, x: 0, y: 0 };
   const changerRecadrage = (patch: Partial<typeof recadrage>) =>
     modifier((p) => void (p.recadrage = { ...recadrage, ...p.recadrage, ...patch }));
@@ -185,6 +215,134 @@ export const Effets: React.FC<{ plan: Plan; memoriser: () => void; modifier: (f:
         <button className="discret" onClick={() => (memoriser(), modifier((p) => void delete p.couleur))}>
           Couleurs d'origine
         </button>
+      ) : null}
+
+      <h3 className="titre-section">LUT, rendu de couleur tout prêt</h3>
+      <div className="puces">
+        <button
+          className={!plan.lut ? "actif" : ""}
+          onClick={() => (memoriser(), modifier((p) => void delete p.lut))}
+        >
+          Aucune
+        </button>
+        {LUTS.map((lut) => (
+          <button
+            key={lut}
+            className={plan.lut === lut ? "actif" : ""}
+            onClick={() => (memoriser(), modifier((p) => void (p.lut = lut as NomLut)))}
+          >
+            {LUT_CATALOGUE[lut].nom}
+          </button>
+        ))}
+      </div>
+      {plan.lut ? <p className="discret">{LUT_CATALOGUE[plan.lut].description} Elle se combine avec les réglages Couleur ci-dessus.</p> : null}
+
+      <h3 className="titre-section">Masque</h3>
+      <p className="discret">
+        Seule la forme reste visible, le reste laisse voir la couleur sombre du projet. L'aperçu bouge en direct.
+      </p>
+      <div className="puces">
+        <button
+          className={!plan.masque ? "actif" : ""}
+          onClick={() => (memoriser(), modifier((p) => void delete p.masque))}
+        >
+          Aucun
+        </button>
+        {FORMES_MASQUE.map((forme) => (
+          <button
+            key={forme}
+            className={plan.masque?.forme === forme ? "actif" : ""}
+            onClick={() => (memoriser(), changerMasque({ forme }))}
+          >
+            {NOMS_FORMES[forme]}
+          </button>
+        ))}
+      </div>
+      {plan.masque ? (
+        <>
+          {masque.forme !== "bande" ? (
+            <>
+              <Curseur libelle="Centre gauche, droite (%)" valeur={masque.x} min={0} max={100} pas={1} memoriser={memoriser} changer={(v) => changerMasque({ x: v })} />
+              <Curseur libelle="Largeur (%)" valeur={masque.largeur} min={5} max={100} pas={1} memoriser={memoriser} changer={(v) => changerMasque({ largeur: v })} />
+            </>
+          ) : null}
+          <Curseur libelle="Centre haut, bas (%)" valeur={masque.y} min={0} max={100} pas={1} memoriser={memoriser} changer={(v) => changerMasque({ y: v })} />
+          <Curseur libelle="Hauteur (%)" valeur={masque.hauteur} min={5} max={100} pas={1} memoriser={memoriser} changer={(v) => changerMasque({ hauteur: v })} />
+          <Curseur libelle="Bord doux" valeur={masque.douceur} min={0} max={30} pas={1} memoriser={memoriser} changer={(v) => changerMasque({ douceur: v })} />
+          <label className="coche">
+            <input
+              type="checkbox"
+              checked={masque.inverser}
+              onChange={(e) => {
+                memoriser();
+                changerMasque({ inverser: e.target.checked });
+              }}
+            />
+            Inverser : c'est la forme qui devient transparente
+          </label>
+        </>
+      ) : null}
+
+      {plan.contenu.type !== "animation" ? (
+        <>
+          <h3 className="titre-section">Fond vert</h3>
+          <p className="discret">
+            Retire un fond uni, vert ou bleu, derrière le sujet. Le sujet ne doit pas porter la couleur du fond.
+            Si l'aperçu du téléphone ne montre pas le retrait, le rendu final l'applique quand même.
+          </p>
+          <label className="coche">
+            <input
+              type="checkbox"
+              checked={Boolean(plan.fondVert)}
+              onChange={(e) => {
+                memoriser();
+                modifier((p) => void (e.target.checked ? (p.fondVert = { ...FOND_VERT_DEFAUT }) : delete p.fondVert));
+              }}
+            />
+            Retirer le fond uni de ce plan
+          </label>
+          {plan.fondVert ? (
+            <>
+              <div className="puces">
+                <button className={fondVert.couleur === "#00b140" ? "actif" : ""} onClick={() => (memoriser(), changerFondVert({ couleur: "#00b140" }))}>
+                  Fond vert
+                </button>
+                <button className={fondVert.couleur === "#0047bb" ? "actif" : ""} onClick={() => (memoriser(), changerFondVert({ couleur: "#0047bb" }))}>
+                  Fond bleu
+                </button>
+              </div>
+              <label className="choix-couleur">
+                Couleur exacte du fond
+                <input type="color" value={fondVert.couleur} onFocus={memoriser} onChange={(e) => changerFondVert({ couleur: e.target.value })} />
+              </label>
+              <Curseur libelle="Tolérance" valeur={fondVert.tolerance} min={0} max={0.9} pas={0.01} memoriser={memoriser} changer={(v) => changerFondVert({ tolerance: v })} />
+              <Curseur libelle="Douceur du bord" valeur={fondVert.douceur} min={0.01} max={1} pas={0.01} memoriser={memoriser} changer={(v) => changerFondVert({ douceur: v })} />
+              <label className="coche">
+                <input
+                  type="checkbox"
+                  checked={Boolean(fondVert.fond)}
+                  onChange={(e) => {
+                    memoriser();
+                    modifier((p) => {
+                      if (!p.fondVert) return;
+                      if (e.target.checked) p.fondVert.fond = "#0b0d12";
+                      else delete p.fondVert.fond;
+                    });
+                  }}
+                />
+                Mettre une couleur derrière le sujet
+              </label>
+              {fondVert.fond ? (
+                <label className="choix-couleur">
+                  Couleur derrière le sujet
+                  <input type="color" value={fondVert.fond} onFocus={memoriser} onChange={(e) => changerFondVert({ fond: e.target.value })} />
+                </label>
+              ) : (
+                <p className="discret">Sans couleur de remplacement, on voit la couleur sombre du projet derrière le sujet.</p>
+              )}
+            </>
+          ) : null}
+        </>
       ) : null}
 
       {plan.contenu.type === "video" ? (

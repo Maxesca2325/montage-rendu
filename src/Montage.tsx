@@ -13,6 +13,7 @@ import {
 import { CameraMotionBlur } from "@remotion/motion-blur";
 import { ANIMATIONS, TEXTE } from "./animations";
 import { FPS, type Calque, type Couleurs, type ImageCle, type Plan, type Projet } from "./projet";
+import { filtreLut, masqueCss, matriceFondVert } from "./effetsAvances";
 
 // Transforme un projet (le fichier JSON) en vidéo Remotion.
 // Les plans s'enchaînent sur la piste principale ; les calques se posent par-dessus.
@@ -165,13 +166,47 @@ const HabillageSimple: React.FC<{ plan: Plan; avance: number; children: React.Re
   const v = valeursImagesCles(plan.imagesCles, frame / FPS);
   const e = entree(plan, frame, avance);
   const { filter, temperature } = filtreCouleur(plan);
+  // Étape 12 : fond vert (filtre SVG, voir effetsAvances.ts), LUT et masque.
+  // Le fond de remplacement se pose derrière le sujet, hors du filtre, pour
+  // ne pas être retiré avec la couleur clé. Le masque couvre tout le plan.
+  const idFiltre = `fond-vert-${React.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const filtres = [plan.fondVert ? `url(#${idFiltre})` : undefined, filter, filtreLut(plan.lut)]
+    .filter(Boolean)
+    .join(" ");
+  const masque = plan.masque ? masqueCss(plan.masque) : undefined;
+  const styleMasque: React.CSSProperties = masque
+    ? {
+        maskImage: masque.image,
+        WebkitMaskImage: masque.image,
+        maskSize: "100% 100%",
+        WebkitMaskSize: "100% 100%",
+        maskRepeat: "no-repeat",
+        WebkitMaskRepeat: "no-repeat",
+        maskComposite: masque.composite,
+        WebkitMaskComposite: masque.composite === "intersect" ? "source-in" : "source-over",
+      }
+    : {};
   return (
     <AbsoluteFill style={{ opacity: e.opacite * v.opacite, transform: `translate(${e.x}%, ${e.y}%) scale(${e.echelle})` }}>
-      <AbsoluteFill style={{ transform: `translate(${v.x}%, ${v.y}%) scale(${v.echelle}) rotate(${v.rotation}deg)`, filter }}>
-        {children}
-        {temperature !== 0 ? (
-          <AbsoluteFill style={{ background: temperature > 0 ? "#ff8a2a" : "#2a7bff", mixBlendMode: "soft-light", opacity: Math.abs(temperature) * 0.5 }} />
-        ) : null}
+      {plan.fondVert ? (
+        <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
+          <defs>
+            <filter id={idFiltre} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values={matriceFondVert(plan.fondVert).join(" ")} />
+            </filter>
+          </defs>
+        </svg>
+      ) : null}
+      <AbsoluteFill
+        style={{ transform: `translate(${v.x}%, ${v.y}%) scale(${v.echelle}) rotate(${v.rotation}deg)`, ...styleMasque }}
+      >
+        {plan.fondVert?.fond ? <AbsoluteFill style={{ backgroundColor: plan.fondVert.fond }} /> : null}
+        <AbsoluteFill style={{ filter: filtres || undefined }}>
+          {children}
+          {temperature !== 0 ? (
+            <AbsoluteFill style={{ background: temperature > 0 ? "#ff8a2a" : "#2a7bff", mixBlendMode: "soft-light", opacity: Math.abs(temperature) * 0.5 }} />
+          ) : null}
+        </AbsoluteFill>
       </AbsoluteFill>
       {e.flash > 0 ? <AbsoluteFill style={{ background: "white", opacity: e.flash }} /> : null}
     </AbsoluteFill>

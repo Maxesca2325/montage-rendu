@@ -12,7 +12,8 @@
     "build:editeur": "node scripts/icones.mjs && vite build --config editeur/vite.config.ts",
     "serveur": "node serveur/index.ts",
     "build:vercel": "node scripts/vercel-build.mjs",
-    "test:clips": "node scripts/test-clips.mjs"
+    "test:clips": "node scripts/test-clips.mjs",
+    "test:effets": "node scripts/test-effets-avances.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

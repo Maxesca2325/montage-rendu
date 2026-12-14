@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  LUTS,
   NOMS_ANIMATIONS,
   dureeTotale,
   schemaBrief,
+  schemaFondVert,
+  schemaMasque,
   verifierProjet,
   type Calque,
   type Plan,
@@ -746,6 +749,56 @@ export function buildMcpServer(opts: { espace: string; publicUrl: string }) {
         const id = `p-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
         await ecrireProjetEspace(espace, id, nouveau);
         return json({ ok: true, id, titre: nouveau.titre, format, copie: true, editorUrl: lienEditeur(id) });
+      }),
+  );
+
+  server.registerTool(
+    "set_plan_effects",
+    {
+      title: "Effets avancés d'un plan (étape 12)",
+      description:
+        "Étape 12 : pose ou retire les effets avancés d'un plan. lut : préréglage de couleur nommé (cinema-chaud, cinema-froid, vintage, noir-profond, vif, pastel, coucher-soleil, nuit-bleue). masque : forme visible (rectangle, cercle ou bande, centre x et y en %, largeur et hauteur en %, bord doux, inverser). fondVert : retire un fond uni (couleur clé au format #rrggbb, tolerance 0 à 0,9, douceur du bord, fond de remplacement facultatif), pour les plans vidéo et image filmés devant un fond vert ou bleu. Passe null pour retirer un effet, laisse un champ absent pour ne pas y toucher. Les mêmes réglages existent dans l'éditeur, panneau Modifier du plan. Note : lire et écrire les projets demande SUPABASE_SERVICE_ROLE_KEY dans les réglages Vercel du serveur ; sans elle, cet outil échoue proprement.",
+      inputSchema: {
+        projetId: z.string().min(1),
+        planId: z.string().min(1),
+        lut: z.enum(LUTS).nullable().optional(),
+        masque: schemaMasque.nullable().optional(),
+        fondVert: schemaFondVert.nullable().optional(),
+      },
+    },
+    async ({ projetId, planId, lut, masque, fondVert }) =>
+      guard(async () => {
+        const rec = await lireProjetEspace(espace, projetId);
+        if (!rec) return fail("Projet introuvable.");
+        const v = verifierProjet(rec.projet);
+        if (!v.ok) return fail(`Projet invalide : ${v.erreurs.join(" ; ")}`);
+        const plan = v.projet.plans.find((pl) => pl.id === planId);
+        if (!plan) return fail(`Plan introuvable : ${planId}. Plans du projet : ${v.projet.plans.map((pl) => pl.id).join(", ")}.`);
+        if (lut !== undefined) {
+          if (lut === null) delete plan.lut;
+          else plan.lut = lut;
+        }
+        if (masque !== undefined) {
+          if (masque === null) delete plan.masque;
+          else plan.masque = masque;
+        }
+        if (fondVert !== undefined) {
+          if (fondVert === null) delete plan.fondVert;
+          else plan.fondVert = fondVert;
+        }
+        const apres = verifierProjet(v.projet);
+        if (!apres.ok) return fail(`Projet invalide après modification : ${apres.erreurs.join(" ; ")}`);
+        await ecrireProjetEspace(espace, projetId, apres.projet);
+        const modifie = apres.projet.plans.find((pl) => pl.id === planId);
+        return json({
+          ok: true,
+          id: projetId,
+          planId,
+          lut: modifie?.lut ?? null,
+          masque: modifie?.masque ?? null,
+          fondVert: modifie?.fondVert ?? null,
+          editorUrl: lienEditeur(projetId),
+        });
       }),
   );
 

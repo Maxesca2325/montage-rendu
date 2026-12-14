@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "titre": "Exemple effets avancés",
+  "format": "9:16",
+  "pack": "decryptage",
+  "plans": [
+    {
+      "id": "p1",
+      "duree": 3,
+      "contenu": {
+        "type": "animation",
+        "animation": "accroche",
+        "reglages": { "ligne": "Étape 12", "motCle": "effets avancés" }
+      },
+      "lut": "cinema-chaud",
+      "masque": { "forme": "cercle", "x": 50, "y": 50, "largeur": 85, "hauteur": 70, "douceur": 12, "inverser": false }
+    },
+    {
+      "id": "p2",
+      "duree": 3,
+      "contenu": {
+        "type": "animation",
+        "animation": "carte-phrase",
+        "reglages": { "texte": "LUT vintage et bande." }
+      },
+      "lut": "vintage",
+      "masque": { "forme": "bande", "x": 50, "y": 50, "largeur": 100, "hauteur": 55, "douceur": 8, "inverser": false }
+    },
+    {
+      "id": "p3",
+      "duree": 3,
+      "contenu": {
+        "type": "animation",
+        "animation": "fin",
+        "reglages": {}
+      },
+      "lut": "nuit-bleue"
+    }
+  ],
+  "calques": []
+}

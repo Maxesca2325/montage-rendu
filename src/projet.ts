@@ -97,6 +97,60 @@ export const schemaRecadrage = z.object({
 });
 export type Recadrage = z.infer<typeof schemaRecadrage>;
 
+// Étape 12 : effets avancés, valables pour tous les types de plans sauf le fond
+// vert, pensé pour les plans vidéo et image. Le calcul des filtres est dans
+// src/effetsAvances.ts (fonctions pures, testées par scripts/test-effets-avances.mjs).
+
+// LUT : préréglages de couleur nommés, appliqués en filtres dans le rendu.
+// Ce ne sont pas des fichiers .cube : ce sont des recettes de filtres gratuites,
+// sans WebGL, qui marchent dans l'aperçu du téléphone comme dans le rendu.
+export const LUTS = [
+  "cinema-chaud",
+  "cinema-froid",
+  "vintage",
+  "noir-profond",
+  "vif",
+  "pastel",
+  "coucher-soleil",
+  "nuit-bleue",
+] as const;
+export type NomLut = (typeof LUTS)[number];
+
+// Masque : seule la forme choisie reste visible, le reste devient transparent
+// et laisse voir la couleur sombre du projet (ou le plan d'avant pendant une
+// transition). x et y : centre de la forme, en % du cadre. largeur et hauteur :
+// taille de la forme, en % du cadre. douceur : bord fondu, en points de %.
+// inverser : c'est la forme qui devient transparente, le reste reste visible.
+// La bande traverse tout le cadre en largeur, sa hauteur se règle.
+export const FORMES_MASQUE = ["rectangle", "cercle", "bande"] as const;
+export type FormeMasque = (typeof FORMES_MASQUE)[number];
+
+export const schemaMasque = z.object({
+  forme: z.enum(FORMES_MASQUE).default("cercle"),
+  x: z.number().min(0).max(100).default(50),
+  y: z.number().min(0).max(100).default(50),
+  largeur: z.number().min(5).max(100).default(70),
+  hauteur: z.number().min(5).max(100).default(70),
+  douceur: z.number().min(0).max(30).default(10),
+  inverser: z.boolean().default(false),
+});
+export type Masque = z.infer<typeof schemaMasque>;
+
+const couleurHex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Couleur au format #rrggbb attendue.");
+
+// Fond vert (chroma key) : la couleur clé devient transparente dans le rendu.
+// tolerance : plus elle est grande, plus de couleurs proches de la clé partent.
+// douceur : largeur du bord fondu entre le sujet et le fond retiré.
+// fond : couleur de remplacement posée derrière le sujet. Absent : on voit la
+// couleur sombre du projet, ou le plan d'avant pendant une transition.
+export const schemaFondVert = z.object({
+  couleur: couleurHex.default("#00b140"),
+  tolerance: z.number().min(0).max(0.9).default(0.25),
+  douceur: z.number().min(0.01).max(1).default(0.15),
+  fond: couleurHex.optional(),
+});
+export type FondVert = z.infer<typeof schemaFondVert>;
+
 export const schemaPlan = z.object({
   id: z.string().min(1),
   duree,
@@ -120,6 +174,12 @@ export const schemaPlan = z.object({
       temperature: z.number().min(-1).max(1).default(0),
     })
     .optional(),
+  // Étape 12 : préréglage de couleur nommé. Absent : pas de LUT.
+  lut: z.enum(LUTS).optional(),
+  // Étape 12 : masque de forme simple. Absent : tout le plan est visible.
+  masque: schemaMasque.optional(),
+  // Étape 12 : fond vert retiré dans le rendu. Absent : pas de retrait.
+  fondVert: schemaFondVert.optional(),
 });
 export type ImageCle = z.infer<typeof schemaImageCle>;
 export type NomTransition = (typeof TRANSITIONS)[number];
